@@ -1,9 +1,9 @@
 name: Release CapCat
 
+# Manual only: GitHub's macOS runners don't have Xcode 27 yet (project uses the
+# Xcode 27 project.xcproj format), so releases are built locally with
+# scripts/release.sh. Re-add a `push: tags: ["v*"]` trigger once runners support it.
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
     inputs:
       version:
