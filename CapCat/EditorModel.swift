@@ -26,6 +26,8 @@ final class EditorModel {
     var color: Color = .red
     var size: StrokeSize = .medium
     var selectedID: UUID?
+    /// Area being dragged with the OCR tool (image pixels). Never part of the exported image.
+    private(set) var ocrSelection: CGRect?
     private(set) var isAnalyzing = false
     private(set) var undoStack: [[Annotation]] = []
     private(set) var redoStack: [[Annotation]] = []
@@ -51,6 +53,7 @@ final class EditorModel {
     func selectTool(_ newTool: AnnotationTool) {
         commitText()
         tool = newTool
+        ocrSelection = nil
         if newTool != .select { selectedID = nil }
     }
 
@@ -106,6 +109,13 @@ final class EditorModel {
         case .text, .step:
             break
 
+        case .ocr:
+            guard !isAnalyzing else { return }
+            let imageBounds = CGRect(origin: .zero, size: pixelSize)
+            ocrSelection = CGRect(x: min(start.x, location.x), y: min(start.y, location.y),
+                                  width: abs(location.x - start.x), height: abs(location.y - start.y))
+                .intersection(imageBounds)
+
         case .pen:
             if draft == nil {
                 draft = makeAnnotation(at: start)
@@ -130,6 +140,13 @@ final class EditorModel {
 
         case .text:
             beginText(at: location)
+
+        case .ocr:
+            guard !isAnalyzing, let rect = ocrSelection, rect.width >= 6, rect.height >= 6 else {
+                if !isAnalyzing { ocrSelection = nil }
+                return
+            }
+            Task { await copyText(in: rect) }
 
         case .step:
             pushUndo()
@@ -278,12 +295,24 @@ final class EditorModel {
         return newRects.count
     }
 
-    /// All text in the image, in reading order.
-    func recognizedText() async -> String {
+    /// Recognizes text inside `rect` (image pixels) and puts it on the clipboard.
+    private func copyText(in rect: CGRect) async {
         isAnalyzing = true
-        defer { isAnalyzing = false }
-        guard let lines = try? await TextRecognizer.recognize(image) else { return "" }
-        return TextRecognizer.plainText(from: lines)
+        defer {
+            isAnalyzing = false
+            ocrSelection = nil
+        }
+        guard let crop = image.cropping(to: rect.integral),
+              let lines = try? await TextRecognizer.recognize(crop) else { return }
+        let text = TextRecognizer.plainText(from: lines)
+        guard !text.isEmpty else {
+            Toast.show(L("ไม่พบข้อความในพื้นที่ที่เลือก", "No text found in the selection"), symbol: "text.magnifyingglass", tint: .orange)
+            return
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        let preview = text.replacingOccurrences(of: "\n", with: " ").prefix(60)
+        Toast.show(L("คัดลอกข้อความแล้ว: \(preview)", "Copied text: \(preview)"), symbol: "text.viewfinder", tint: .green)
     }
 
     // MARK: - Export

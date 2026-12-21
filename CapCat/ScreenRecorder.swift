@@ -15,7 +15,7 @@ final class ScreenRecorder: NSObject {
     @ObservationIgnored private var recordingOutput: SCRecordingOutput?
     @ObservationIgnored private var fileURL: URL?
     @ObservationIgnored private let sink = FrameSink()
-    @ObservationIgnored private let sampleQueue = DispatchQueue(label: "TesterCap.recording.samples")
+    @ObservationIgnored private let sampleQueue = DispatchQueue(label: "CapCat.recording.samples")
 
     func start(display: SCDisplay, screen: NSScreen, area: CGRect?, excluding windows: [SCWindow], to url: URL) async throws {
         let settings = AppSettings.shared

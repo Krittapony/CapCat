@@ -14,7 +14,9 @@ enum TextRecognizer {
     static func recognize(_ image: CGImage) async throws -> [RecognizedLine] {
         var request = RecognizeTextRequest()
         request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = true
+        // Language correction is ~15× slower with Thai and "fixes" error codes, order numbers and
+        // identifiers into dictionary words — testers need exactly what's on screen.
+        request.usesLanguageCorrection = AppSettings.shared.ocrDetailed
 
         // Prefer Thai + English; fall back to automatic detection if Thai isn't available.
         let wanted = [Locale.Language(identifier: "th-TH"), Locale.Language(identifier: "en-US")]
@@ -73,13 +75,13 @@ enum RedactionCategory: String, CaseIterable, Identifiable, Codable {
 
     var title: String {
         switch self {
-        case .email: "อีเมล"
-        case .phone: "เบอร์โทรศัพท์"
-        case .creditCard: "เลขบัตรเครดิต"
-        case .thaiID: "เลขบัตรประชาชน"
+        case .email: L("อีเมล", "Email")
+        case .phone: L("เบอร์โทรศัพท์", "Phone number")
+        case .creditCard: L("เลขบัตรเครดิต", "Credit card number")
+        case .thaiID: L("เลขบัตรประชาชน", "Thai ID number")
         case .ipAddress: "IP Address"
-        case .url: "ลิงก์ / URL"
-        case .keyword: "ข้อความหลังคำสำคัญ"
+        case .url: L("ลิงก์ / URL", "Link / URL")
+        case .keyword: L("ข้อความหลังคำสำคัญ", "Text after keywords")
         }
     }
 
@@ -87,11 +89,11 @@ enum RedactionCategory: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .email: "tester@company.com"
         case .phone: "081-234-5678"
-        case .creditCard: "4111 1111 1111 1111 (ตรวจ Luhn)"
-        case .thaiID: "1-2345-67890-12-1 (ตรวจเลขท้าย)"
+        case .creditCard: "4111 1111 1111 1111"
+        case .thaiID: "1-2345-67890-12-1"
         case .ipAddress: "192.168.1.10"
         case .url: "https://staging.example.com/…"
-        case .keyword: "Password: ••••  (ตั้งคำได้ด้านล่าง)"
+        case .keyword: "Password: ••••"
         }
     }
 }

@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum AnnotationTool: String, CaseIterable, Identifiable {
-    case select, arrow, rectangle, ellipse, line, pen, highlighter, text, step, pixelate
+    case select, arrow, rectangle, ellipse, line, pen, highlighter, text, step, pixelate, ocr
 
     var id: String { rawValue }
 
@@ -17,21 +17,23 @@ enum AnnotationTool: String, CaseIterable, Identifiable {
         case .text: "textformat"
         case .step: "1.circle"
         case .pixelate: "checkerboard.rectangle"
+        case .ocr: "text.viewfinder"
         }
     }
 
     var title: String {
         switch self {
-        case .select: "เลือก / ย้าย"
-        case .arrow: "ลูกศร"
-        case .rectangle: "สี่เหลี่ยม"
-        case .ellipse: "วงกลม"
-        case .line: "เส้นตรง"
-        case .pen: "ปากกา"
-        case .highlighter: "ไฮไลต์"
-        case .text: "ข้อความ"
-        case .step: "ลำดับขั้นตอน"
-        case .pixelate: "เบลอข้อมูลสำคัญ"
+        case .select: L("เลือก / ย้าย", "Select / Move")
+        case .arrow: L("ลูกศร", "Arrow")
+        case .rectangle: L("สี่เหลี่ยม", "Rectangle")
+        case .ellipse: L("วงกลม", "Ellipse")
+        case .line: L("เส้นตรง", "Line")
+        case .pen: L("ปากกา", "Pen")
+        case .highlighter: L("ไฮไลต์", "Highlight")
+        case .text: L("ข้อความ", "Text")
+        case .step: L("ลำดับขั้นตอน", "Step number")
+        case .pixelate: L("เบลอข้อมูลสำคัญ", "Blur sensitive data")
+        case .ocr: L("คัดลอกข้อความ", "Copy text")
         }
     }
 
@@ -48,19 +50,21 @@ enum AnnotationTool: String, CaseIterable, Identifiable {
         case .text: "t"
         case .step: "n"
         case .pixelate: "b"
+        case .ocr: "e"
         }
     }
 
     var hint: String {
         switch self {
-        case .select: "คลิกเพื่อเลือก ลากเพื่อย้าย • Delete เพื่อลบ"
-        case .arrow, .line: "ลากเพื่อวาด • กด Shift ค้างเพื่อล็อกมุม 45°"
-        case .rectangle, .ellipse: "ลากเพื่อวาด • กด Shift ค้างเพื่อให้เป็นวงกลม/สี่เหลี่ยมจัตุรัส"
-        case .pen: "ลากเพื่อวาดอิสระ"
-        case .highlighter: "ลากคลุมส่วนที่ต้องการเน้น"
-        case .text: "คลิกเพื่อพิมพ์ • คลิกข้อความเดิมเพื่อแก้ไข • ↩ ยืนยัน"
-        case .step: "คลิกเพื่อวางหมายเลขขั้นตอน 1, 2, 3… อัตโนมัติ"
-        case .pixelate: "ลากคลุมข้อมูลส่วนตัวเพื่อเบลอ"
+        case .select: L("ลากเพื่อย้าย • Delete เพื่อลบ", "Drag to move • Delete to remove")
+        case .arrow, .line: L("Shift = ล็อกมุม 45°", "Shift = snap to 45°")
+        case .rectangle, .ellipse: L("Shift = วงกลม / สี่เหลี่ยมจัตุรัส", "Shift = perfect circle / square")
+        case .pen: ""
+        case .highlighter: ""
+        case .text: L("คลิกเพื่อพิมพ์ • ↩ ยืนยัน", "Click to type • ↩ to confirm")
+        case .step: L("คลิกเพื่อวางหมายเลข", "Click to place a number")
+        case .pixelate: ""
+        case .ocr: L("ลากคลุมข้อความเพื่อคัดลอก", "Drag over text to copy it")
         }
     }
 }
@@ -156,7 +160,7 @@ enum AnnotationRenderer {
         let stroke = StrokeStyle(lineWidth: a.lineWidth, lineCap: .round, lineJoin: .round)
 
         switch a.tool {
-        case .select:
+        case .select, .ocr:
             break
 
         case .rectangle:

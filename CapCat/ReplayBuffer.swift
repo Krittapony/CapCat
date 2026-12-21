@@ -7,8 +7,8 @@ enum ReplayError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .notBuffering: "Instant Replay ยังไม่ได้เริ่มทำงาน"
-        case .unsupported: "Instant Replay ต้องใช้ macOS 27 ขึ้นไป"
+        case .notBuffering: L("Instant Replay ยังไม่ได้เริ่มทำงาน", "Instant Replay isn't running")
+        case .unsupported: L("Instant Replay ต้องใช้ macOS 27 ขึ้นไป", "Instant Replay requires macOS 27 or later")
         }
     }
 }
@@ -28,7 +28,7 @@ final class ReplayBuffer: NSObject {
     /// Holds an SCClipBufferingOutput; typed loosely so the class still builds for macOS 26.
     @ObservationIgnored private var clipOutput: AnyObject?
     @ObservationIgnored private let sink = ReplayFrameSink()
-    @ObservationIgnored private let sampleQueue = DispatchQueue(label: "TesterCap.replay.samples")
+    @ObservationIgnored private let sampleQueue = DispatchQueue(label: "CapCat.replay.samples")
 
     func start() async throws {
         guard stream == nil else { return }

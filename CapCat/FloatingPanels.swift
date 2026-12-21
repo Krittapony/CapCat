@@ -13,6 +13,12 @@ enum PanelRegistry {
     }
 }
 
+/// Accepts the very first click even though CapCat isn't the active app,
+/// so buttons on floating panels work in one click.
+final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 private final class HUDPanel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
@@ -42,6 +48,8 @@ enum Toast {
     private static var panel: NSPanel?
     private static var hideTask: Task<Void, Never>?
 
+    /// Shows a large confirmation card in the middle of the screen under the mouse.
+    /// It's click-through and never appears in captures.
     static func show(_ message: String, symbol: String = "checkmark.circle.fill", tint: Color = .green) {
         hideTask?.cancel()
         let panel = panel ?? makeFloatingPanel(interactive: false)
@@ -52,17 +60,17 @@ enum Toast {
         panel.contentView = hosting
 
         let visible = NSScreen.underMouse.visibleFrame
-        panel.setFrame(NSRect(x: visible.midX - size.width / 2, y: visible.maxY - size.height - 8,
+        panel.setFrame(NSRect(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2,
                               width: size.width, height: size.height), display: true)
         panel.alphaValue = 0
         panel.orderFrontRegardless()
         PanelRegistry.register(panel)
-        NSAnimationContext.runAnimationGroup { $0.duration = 0.15; panel.animator().alphaValue = 1 }
+        NSAnimationContext.runAnimationGroup { $0.duration = 0.12; panel.animator().alphaValue = 1 }
 
         hideTask = Task {
-            try? await Task.sleep(for: .seconds(1.6))
+            try? await Task.sleep(for: .seconds(1.8))
             guard !Task.isCancelled else { return }
-            await NSAnimationContext.runAnimationGroup { $0.duration = 0.25; panel.animator().alphaValue = 0 }
+            await NSAnimationContext.runAnimationGroup { $0.duration = 0.3; panel.animator().alphaValue = 0 }
             guard !Task.isCancelled else { return }
             panel.orderOut(nil)
         }
@@ -74,22 +82,33 @@ private struct ToastView: View {
     let symbol: String
     let tint: Color
 
+    @State private var appeared = false
+
     var body: some View {
-        HStack(spacing: 10) {
+        VStack(spacing: 14) {
             Image(systemName: symbol)
-                .font(.title3)
-                .foregroundStyle(tint)
-                .symbolEffect(.bounce, options: .nonRepeating)
+                .font(.system(size: 30, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 64, height: 64)
+                .background(tint.gradient, in: Circle())
+                .shadow(color: tint.opacity(0.4), radius: 10, y: 4)
+                .symbolEffect(.bounce, options: .nonRepeating, value: appeared)
+
             Text(message)
-                .font(.callout.weight(.semibold))
-                .lineLimit(2)
-                .frame(maxWidth: 440, alignment: .leading)
+                .font(.system(size: 15, weight: .semibold))
+                .multilineTextAlignment(.center)
+                .lineLimit(3)
+                .frame(maxWidth: 300)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 11)
-        .glassEffect()
-        .padding(12)
+        .padding(.horizontal, 28)
+        .padding(.vertical, 24)
+        .frame(minWidth: 220)
+        .popupCard(cornerRadius: 26, accent: tint)
+        .scaleEffect(appeared ? 1 : 0.88)
+        .animation(.spring(response: 0.3, dampingFraction: 0.7), value: appeared)
+        .onAppear { appeared = true }
+        .padding(30)
     }
 }
 
@@ -100,11 +119,12 @@ enum RecordingHUD {
     private static var hud: NSPanel?
     private static var border: NSPanel?
 
-    static func show(on screen: NSScreen, area: CGRect?) {
+    /// `stopCombo` is the shortcut that started the recording; pressing it again stops.
+    static func show(on screen: NSScreen, area: CGRect?, stopCombo: KeyCombo?) {
         hide()
 
         let panel = makeFloatingPanel(interactive: true)
-        let hosting = NSHostingView(rootView: RecordingHUDView(recorder: AppModel.shared.recorder) {
+        let hosting = FirstMouseHostingView(rootView: RecordingHUDView(recorder: AppModel.shared.recorder, stopCombo: stopCombo) {
             Task { await AppModel.shared.stopRecording() }
         })
         let size = hosting.fittingSize
@@ -142,6 +162,7 @@ enum RecordingHUD {
 
 private struct RecordingHUDView: View {
     let recorder: ScreenRecorder
+    let stopCombo: KeyCombo?
     let onStop: () -> Void
 
     @State private var pulse = false
@@ -161,22 +182,166 @@ private struct RecordingHUDView: View {
                     .contentTransition(.numericText())
             }
 
+            // Solid colors (not glass) so the HUD stays clearly visible over any content.
             Button(action: onStop) {
-                Label("หยุด", systemImage: "stop.fill")
+                HStack(spacing: 7) {
+                    Image(systemName: "stop.fill")
+                    Text(L("หยุด", "Stop"))
+                        .lineLimit(1)
+                        .fixedSize()
+                    KeyCaps(combo: stopCombo, style: .onAccent)
+                }
+                .fixedSize()
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Color.red, in: Capsule())
+                .contentShape(Capsule())
             }
-            .buttonStyle(.glassProminent)
-            .tint(.red)
+            .buttonStyle(.plain)
+            .help(L("หยุดอัด", "Stop"))
         }
         .padding(.leading, 16)
         .padding(.trailing, 6)
         .padding(.vertical, 6)
-        .glassEffect()
-        .padding(10)
+        .popupCard(cornerRadius: 30, accent: .red)
+        .padding(14)
     }
 
     private func elapsed(at date: Date) -> String {
         guard let start = recorder.startDate else { return "00:00" }
         let seconds = max(0, Int(date.timeIntervalSince(start)))
         return String(format: "%02d:%02d", seconds / 60, seconds % 60)
+    }
+}
+
+// MARK: - Step recorder HUD
+
+/// Floating bar shown while the step recorder is on: step count, pause and stop.
+enum StepRecorderHUD {
+    private static var panel: NSPanel?
+
+    static func show(on screen: NSScreen) {
+        hide()
+        let panel = makeFloatingPanel(interactive: true)
+        let hosting = FirstMouseHostingView(rootView: StepRecorderHUDView())
+        let size = hosting.fittingSize
+        panel.contentView = hosting
+        let visible = screen.visibleFrame
+        panel.setFrame(NSRect(x: visible.midX - size.width / 2, y: visible.maxY - size.height - 4,
+                              width: size.width, height: size.height), display: true)
+        panel.orderFrontRegardless()
+        PanelRegistry.register(panel)
+        self.panel = panel
+    }
+
+    static func hide() {
+        guard let panel else { return }
+        PanelRegistry.unregister(panel)
+        panel.orderOut(nil)
+        self.panel = nil
+    }
+}
+
+private struct StepRecorderHUDView: View {
+    private var recorder: StepRecorder { .shared }
+    private var settings: AppSettings { .shared }
+
+    @State private var pulse = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Circle()
+                .fill(recorder.isPaused ? Color.gray : Brand.primary)
+                .frame(width: 10, height: 10)
+                .opacity(pulse && !recorder.isPaused ? 0.35 : 1)
+                .animation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true), value: pulse)
+                .onAppear { pulse = true }
+
+            VStack(alignment: .leading, spacing: 0) {
+                Text(recorder.isPaused ? L("พักอยู่", "Paused") : L("บันทึกขั้นตอน", "Recording steps"))
+                    .font(.system(size: 12.5, weight: .semibold))
+                Text(recorder.folderName)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            // Fixed width keeps the panel size stable as the label changes.
+            .frame(width: 150, alignment: .leading)
+
+            Text("\(recorder.stepCount)")
+                .font(.system(size: 15, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(Brand.primary)
+                .frame(minWidth: 30)
+                .padding(.vertical, 3)
+                .background(Brand.primary.opacity(0.12), in: Capsule())
+                .contentTransition(.numericText())
+                .animation(.snappy, value: recorder.stepCount)
+                .help(L("จำนวนขั้นตอน", "Steps"))
+
+            Button { recorder.togglePause() } label: {
+                Image(systemName: recorder.isPaused ? "play.fill" : "pause.fill")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(Brand.primary)
+                    .frame(width: 30, height: 28)
+                    .background(Brand.primary.opacity(0.12), in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .help(recorder.isPaused ? L("บันทึกต่อ", "Resume") : L("พัก", "Pause"))
+
+            Button { recorder.stop() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "stop.fill")
+                    Text(L("จบ", "Done"))
+                    if let combo = settings.hotKeys[.stepRecorder] {
+                        KeyCaps(combo: combo, style: .onAccent, size: 9)
+                    }
+                }
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Brand.gradient, in: Capsule())
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 6)
+        .padding(.vertical, 6)
+        .popupCard(cornerRadius: 30)
+        .padding(14)
+    }
+}
+
+/// White card used by every floating popup (toast, recording and step bars) — matches the
+/// orange-and-white theme and never turns black in dark mode.
+private struct PopupCard: ViewModifier {
+    var cornerRadius: CGFloat
+    var accent: Color
+
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(Color(white: 0.12))
+            .background {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(Color.white)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .strokeBorder(accent.opacity(0.25), lineWidth: 1)
+                    }
+                    .shadow(color: Color(red: 0.45, green: 0.2, blue: 0).opacity(0.16), radius: 18, y: 8)
+                    .shadow(color: .black.opacity(0.06), radius: 2, y: 1)
+            }
+            .environment(\.colorScheme, .light)
+    }
+}
+
+private extension View {
+    func popupCard(cornerRadius: CGFloat, accent: Color = Brand.primary) -> some View {
+        modifier(PopupCard(cornerRadius: cornerRadius, accent: accent))
     }
 }

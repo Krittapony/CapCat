@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import Carbon.HIToolbox
 
 /// Opens each capture in its own editor window.
 enum EditorWindowManager {
@@ -21,7 +22,7 @@ enum EditorWindowManager {
             backing: .buffered,
             defer: false
         )
-        window.title = "TesterCap Editor"
+        window.title = "CapCat Editor"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         // An empty unified toolbar makes the title bar tall enough to line up with our top bar.
@@ -38,21 +39,35 @@ enum EditorWindowManager {
         window.setContentSize(size)
         window.center()
 
-        windows.append(window)
-        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak window] _ in
-            MainActor.assumeIsolated {
-                windows.removeAll { $0 === window }
+        // Quick cancel keys (configurable in Settings). With a selection, ⌫ deletes it and Esc deselects.
+        let keyMonitor = CloseKeyMonitor.install(
+            for: window,
+            isTyping: { model.isEditingText },
+            onEscape: {
+                guard model.selectedID != nil else { return false }
+                model.selectedID = nil
+                return true
+            },
+            onBackspace: {
+                guard model.selectedID != nil else { return false }
+                model.deleteSelected()
+                return true
             }
-        }
+        )
 
-        NSApp.activate()
-        window.makeKeyAndOrderFront(nil)
+        windows.append(window)
+        // Show only the editor, then hand focus back to the app the user was working in.
+        let returnTo = WindowFocus.present(window)
+        WindowCloseHandler.attach(to: window, keyMonitor: keyMonitor) { [weak window] in
+            if let window { WindowFocus.restore(returnTo, closing: window) }
+            windows.removeAll { $0 === window }
+        }
 
         if AppSettings.shared.autoRedactEnabled {
             Task {
                 let count = await model.autoRedact()
                 if count > 0 {
-                    Toast.show("เบลอข้อมูลสำคัญอัตโนมัติ \(count) จุด • ⌘Z เพื่อยกเลิก", symbol: "eye.slash.fill", tint: .orange)
+                    Toast.show(L("เบลอข้อมูลสำคัญ \(count) จุด", "Blurred \(count) sensitive area(s)"), symbol: "eye.slash.fill", tint: .orange)
                 }
             }
         }
@@ -87,7 +102,7 @@ struct EditorView: View {
     private var topBar: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 1) {
-                Text("แก้ไขภาพ")
+                Text(L("แก้ไขภาพ", "Edit Image"))
                     .font(.headline)
                 Text("\(model.image.width) × \(model.image.height) px")
                     .font(.caption.monospacedDigit())
@@ -99,18 +114,18 @@ struct EditorView: View {
 
             ControlGroup {
                 Button { model.undo() } label: { Image(systemName: "arrow.uturn.backward") }
-                    .help("ย้อนกลับ (⌘Z)")
+                    .help(L("ย้อนกลับ (⌘Z)", "Undo (⌘Z)"))
                     .disabled(model.undoStack.isEmpty)
                     .keyboardShortcut(model.isEditingText ? nil : KeyboardShortcut("z", modifiers: .command))
                 Button { model.redo() } label: { Image(systemName: "arrow.uturn.forward") }
-                    .help("ทำซ้ำ (⇧⌘Z)")
+                    .help(L("ทำซ้ำ (⇧⌘Z)", "Redo (⇧⌘Z)"))
                     .disabled(model.redoStack.isEmpty)
                     .keyboardShortcut(model.isEditingText ? nil : KeyboardShortcut("z", modifiers: [.command, .shift]))
             }
             .fixedSize()
 
             Button { model.clearAll() } label: { Image(systemName: "trash") }
-                .help("ล้างทั้งหมด")
+                .help(L("ล้างทั้งหมด", "Clear all"))
                 .disabled(model.annotations.isEmpty)
 
             Divider().frame(height: 22)
@@ -119,43 +134,47 @@ struct EditorView: View {
                 ProgressView().controlSize(.small)
             }
 
-            Button(action: copyText) {
-                Label("Copy Text", systemImage: "text.viewfinder")
+            Button { model.selectTool(.ocr) } label: {
+                ShortcutLabel(title: "Text", systemImage: "text.viewfinder", keys: ["E"])
             }
-            .help("คัดลอกข้อความทั้งหมดในภาพ (OCR) (⌥⌘C)")
+            .help(L("คัดลอกข้อความในภาพ", "Copy text in the image"))
             .keyboardShortcut(model.isEditingText ? nil : KeyboardShortcut("c", modifiers: [.command, .option]))
-            .disabled(model.isAnalyzing)
 
             Button(action: autoBlur) {
                 Image(systemName: "eye.slash")
             }
-            .help("เบลอข้อมูลสำคัญอัตโนมัติ (ตั้งค่าประเภทได้ใน Settings › ความเป็นส่วนตัว)")
+            .help(L("เบลอข้อมูลสำคัญ", "Blur sensitive data"))
             .disabled(model.isAnalyzing)
 
             dragOutHandle
 
             Divider().frame(height: 22)
 
+            Button(action: onClose) {
+                ShortcutLabel(title: L("ยกเลิก", "Cancel"), keys: AppSettings.shared.closeKeySymbols)
+            }
+            .help(L("ปิดโดยไม่บันทึก", "Close without saving"))
+
             Button(action: saveAs) {
                 Image(systemName: "square.and.arrow.down.on.square")
             }
             .keyboardShortcut("s", modifiers: [.command, .shift])
-            .help("บันทึกเป็น… (⇧⌘S)")
+            .help(L("บันทึกเป็น… (⇧⌘S)", "Save As… (⇧⌘S)"))
 
             Button(action: save) {
-                Label("Save", systemImage: "square.and.arrow.down")
+                ShortcutLabel(title: "Save", systemImage: "square.and.arrow.down", keys: ["⌘", "S"])
             }
             .buttonStyle(.glass)
             .keyboardShortcut("s", modifiers: .command)
-            .help("บันทึกลงโฟลเดอร์ (⌘S)")
+            .help(L("บันทึกลงโฟลเดอร์ (⌘S)", "Save to folder (⌘S)"))
 
             Button(action: copy) {
-                Label("Copy", systemImage: "doc.on.doc.fill")
-                    .padding(.horizontal, 4)
+                ShortcutLabel(title: "Copy", systemImage: "doc.on.doc.fill", keys: ["⌘", "C"], onAccent: true)
+                    .padding(.horizontal, 2)
             }
             .buttonStyle(.glassProminent)
             .keyboardShortcut(model.isEditingText ? nil : KeyboardShortcut("c", modifiers: .command))
-            .help("คัดลอกภาพ (⌘C)")
+            .help(L("คัดลอกภาพ (⌘C)", "Copy image (⌘C)"))
         }
         .controlSize(.large)
         .padding(.trailing, 14)
@@ -168,9 +187,9 @@ struct EditorView: View {
             .font(.system(size: 14, weight: .medium))
             .frame(width: 30, height: 28)
             .background(.quaternary, in: RoundedRectangle(cornerRadius: 7))
-            .help("ลากภาพไปวางในแอปอื่นได้เลย")
+            .help(L("ลากไปวางในแอปอื่น", "Drag into another app"))
             .onDrag {
-                let url = FileManager.default.temporaryDirectory.appending(path: "TesterCap-\(UUID().uuidString.prefix(6)).png")
+                let url = FileManager.default.temporaryDirectory.appending(path: "CapCat-\(UUID().uuidString.prefix(6)).png")
                 let rep = NSBitmapImageRep(cgImage: model.renderImage())
                 if let data = rep.representation(using: .png, properties: [:]) {
                     try? data.write(to: url)
@@ -195,7 +214,7 @@ struct EditorView: View {
                 ForEach(Self.swatches, id: \.self) { swatch($0) }
                 ColorPicker("", selection: Binding(get: { model.color }, set: { model.setColor($0) }), supportsOpacity: false)
                     .labelsHidden()
-                    .help("เลือกสีอื่น")
+                    .help(L("เลือกสีอื่น", "More colors"))
             }
 
             Divider().frame(height: 22)
@@ -220,6 +239,13 @@ struct EditorView: View {
                     if isSelected {
                         RoundedRectangle(cornerRadius: 9).fill(Color.accentColor.gradient)
                     }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    Text(tool.shortcut.uppercased())
+                        .font(.system(size: 7.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(isSelected ? AnyShapeStyle(.white.opacity(0.85)) : AnyShapeStyle(.tertiary))
+                        .padding(.trailing, 2.5)
+                        .padding(.bottom, 1.5)
                 }
                 .contentShape(Rectangle())
         }
@@ -255,7 +281,7 @@ struct EditorView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("ขนาดเส้น")
+        .help(L("ขนาดเส้น", "Line size"))
     }
 
     // MARK: - Canvas
@@ -276,6 +302,7 @@ struct EditorView: View {
             let selected = model.selectedAnnotation
             let hiddenID = model.textDraft?.editingID
             let pixelated = model.pixelatedImage
+            let ocrSelection = model.ocrSelection
 
             ZStack(alignment: .topLeading) {
                 model.baseImage
@@ -295,6 +322,12 @@ struct EditorView: View {
                         context.stroke(Path(roundedRect: outline, cornerRadius: 4 / scale),
                                        with: .color(.accentColor),
                                        style: StrokeStyle(lineWidth: 1.5 / scale, dash: [5 / scale, 4 / scale]))
+                    }
+                    if let ocrSelection {
+                        let path = Path(roundedRect: ocrSelection, cornerRadius: 3 / scale)
+                        context.fill(path, with: .color(.green.opacity(0.12)))
+                        context.stroke(path, with: .color(.green),
+                                       style: StrokeStyle(lineWidth: 2 / scale, dash: [6 / scale, 4 / scale]))
                     }
                 }
                 .frame(width: displaySize.width, height: displaySize.height)
@@ -331,7 +364,7 @@ struct EditorView: View {
     }
 
     private func textEditor(_ draft: TextDraft, scale: CGFloat) -> some View {
-        TextField("พิมพ์ข้อความ…", text: Binding(
+        TextField(L("พิมพ์ข้อความ…", "Type text…"), text: Binding(
             get: { model.textDraft?.text ?? "" },
             set: { model.textDraft?.text = $0 }
         ))
@@ -358,9 +391,8 @@ struct EditorView: View {
     private var bottomBar: some View {
         HStack(spacing: 8) {
             Image(systemName: model.tool.symbol)
-            Text(model.tool.hint)
+            Text(model.tool.hint.isEmpty ? model.tool.title : model.tool.hint)
             Spacer()
-            Text("⌘C Copy  •  ⌘S Save  •  ⌘Z Undo  •  คีย์ลัดเครื่องมือ: V A R O L P H T N B")
         }
         .font(.caption)
         .foregroundStyle(.secondary)
@@ -371,9 +403,7 @@ struct EditorView: View {
     /// Invisible buttons that provide editor-only keyboard shortcuts.
     private var hiddenShortcuts: some View {
         ZStack {
-            Button("ลบ") { model.deleteSelected() }
-                .keyboardShortcut(model.isEditingText ? nil : KeyboardShortcut(.delete, modifiers: []))
-            Button("ยกเลิกการเลือก") { model.selectedID = nil }
+            Button(L("ยกเลิกการเลือก", "Deselect")) { model.selectedID = nil }
                 .keyboardShortcut(model.isEditingText ? nil : KeyboardShortcut(.escape, modifiers: []))
         }
         .opacity(0)
@@ -383,26 +413,13 @@ struct EditorView: View {
 
     // MARK: - OCR actions
 
-    private func copyText() {
-        Task {
-            let text = await model.recognizedText()
-            guard !text.isEmpty else {
-                Toast.show("ไม่พบข้อความในภาพ", symbol: "text.magnifyingglass", tint: .orange)
-                return
-            }
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
-            Toast.show("คัดลอกข้อความแล้ว (\(text.components(separatedBy: "\n").count) บรรทัด)", symbol: "text.viewfinder", tint: .green)
-        }
-    }
-
     private func autoBlur() {
         Task {
             let count = await model.autoRedact()
             if count > 0 {
-                Toast.show("เบลอข้อมูลสำคัญ \(count) จุด", symbol: "eye.slash.fill", tint: .orange)
+                Toast.show(L("เบลอข้อมูลสำคัญ \(count) จุด", "Blurred \(count) sensitive area(s)"), symbol: "eye.slash.fill", tint: .orange)
             } else {
-                Toast.show("ไม่พบข้อมูลสำคัญเพิ่มเติม", symbol: "checkmark.shield.fill", tint: .green)
+                Toast.show(L("ไม่พบข้อมูลสำคัญเพิ่มเติม", "No more sensitive data found"), symbol: "checkmark.shield.fill", tint: .green)
             }
         }
     }
@@ -411,13 +428,14 @@ struct EditorView: View {
 
     private func copy() {
         AppModel.shared.copy(model.renderImage(), scale: model.pixelScale)
-        Toast.show("คัดลอกแล้ว — วางใน Jira / Slack ได้เลย", symbol: "doc.on.clipboard.fill")
+        Toast.show(L("คัดลอกแล้ว", "Copied"), symbol: "doc.on.clipboard.fill")
         if AppSettings.shared.closeEditorAfterExport { onClose() }
     }
 
     private func save() {
         guard AppModel.shared.save(model.renderImage()) != nil else { return }
-        Toast.show("บันทึกภาพแล้ว", symbol: "square.and.arrow.down.fill")
+        CaptureSoundPlayer.play(.save)
+        Toast.show(L("บันทึกภาพแล้ว", "Image saved"), symbol: "square.and.arrow.down.fill")
         if AppSettings.shared.closeEditorAfterExport { onClose() }
     }
 
@@ -426,10 +444,11 @@ struct EditorView: View {
         let format = AppSettings.shared.imageFormat
         panel.allowedContentTypes = [format == .png ? .png : .jpeg]
         panel.nameFieldStringValue = "Screenshot.\(format.fileExtension)"
-        panel.directoryURL = AppSettings.shared.saveFolderURL
+        panel.directoryURL = AppModel.shared.rootFolder
         guard panel.runModal() == .OK, let url = panel.url else { return }
         if AppModel.shared.save(model.renderImage(), to: url) != nil {
-            Toast.show("บันทึกภาพแล้ว", symbol: "square.and.arrow.down.fill")
+            CaptureSoundPlayer.play(.save)
+            Toast.show(L("บันทึกภาพแล้ว", "Image saved"), symbol: "square.and.arrow.down.fill")
         }
     }
 }

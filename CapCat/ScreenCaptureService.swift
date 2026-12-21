@@ -32,6 +32,25 @@ enum ScreenCaptureService {
         return try await capture(display: display, screen: screen, rect: rect, content: content)
     }
 
+    /// Captures a single window by itself: no wallpaper or overlapping windows, even if it's partly covered.
+    /// Returns the image and its pixels-per-point scale.
+    static func captureWindow(id: CGWindowID) async throws -> (CGImage, CGFloat) {
+        let content = try await shareableContent()
+        guard let window = content.windows.first(where: { $0.windowID == id }) else {
+            throw CaptureError.windowNotFound
+        }
+        let filter = SCContentFilter(desktopIndependentWindow: window)
+        let scale = CGFloat(filter.pointPixelScale)
+        let config = SCStreamConfiguration()
+        config.width = Int((filter.contentRect.width * scale).rounded())
+        config.height = Int((filter.contentRect.height * scale).rounded())
+        config.showsCursor = false
+        config.ignoreShadowsSingleWindow = true
+        config.captureResolution = .best
+        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        return (image, scale)
+    }
+
     static func display(for screen: NSScreen, in content: SCShareableContent) -> SCDisplay? {
         guard let id = screen.displayID else { return nil }
         return content.displays.first { $0.displayID == id }
