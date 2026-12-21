@@ -77,6 +77,19 @@ struct MenuBarPanel: View {
 
             Button {
                 dismiss()
+                UpdateController.shared.checkForUpdates()
+                NSApp.activate()
+            } label: {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .font(.system(size: 12, weight: .medium))
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: .circle)
+            .help(L("ตรวจหาอัปเดต…", "Check for Updates…"))
+
+            Button {
+                dismiss()
                 openSettings()
                 NSApp.activate()
             } label: {

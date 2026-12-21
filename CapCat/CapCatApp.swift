@@ -42,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         AppSettings.shared.applyAppearance()
         AppModel.shared.bootstrap()
+        _ = UpdateController.shared
         _ = SystemMonitor.shared
     }
 

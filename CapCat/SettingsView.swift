@@ -80,9 +80,11 @@ private struct GeneralSettingsView: View {
             } header: {
                 Text(L("ปุ่มปิด Editor / วิดีโอ (ไม่บันทึก)", "Close editor / video without saving"))
             }
+
+            UpdateSettingsSection()
         }
         .formStyle(.grouped)
-        .frame(height: 500)
+        .frame(height: 560)
     }
 
     private func closeKeyBinding(_ key: EditorCloseKey) -> Binding<Bool> {
@@ -360,5 +362,43 @@ struct HotKeyRecorder: View {
         guard isRecording else { return }
         isRecording = false
         HotKeyManager.shared.register(settings.hotKeys)
+    }
+}
+
+private struct UpdateSettingsSection: View {
+    private let updater = UpdateController.shared
+    @State private var autoCheck = UpdateController.shared.automaticallyChecksForUpdates
+
+    var body: some View {
+        Section(L("อัปเดต", "Updates")) {
+            LabeledContent(L("เวอร์ชันปัจจุบัน", "Current version")) {
+                Text(updater.currentVersionLabel)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+
+            if updater.isAvailable {
+                Toggle(
+                    L("ตรวจหาอัปเดตอัตโนมัติ", "Automatically check for updates"),
+                    isOn: Binding(
+                        get: { autoCheck },
+                        set: { value in
+                            autoCheck = value
+                            updater.automaticallyChecksForUpdates = value
+                        }
+                    )
+                )
+            }
+
+            Button {
+                updater.checkForUpdates()
+            } label: {
+                Label(
+                    L("ตรวจหาอัปเดต…", "Check for Updates…"),
+                    systemImage: "arrow.triangle.2.circlepath"
+                )
+            }
+            .disabled(updater.isAvailable && !updater.canCheckForUpdates)
+        }
     }
 }
