@@ -1,0 +1,145 @@
+name: Release CapCat
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Marketing version (e.g. 1.1)"
+        required: true
+      build:
+        description: "Build number (integer, must increase every release)"
+        required: true
+      notes:
+        description: "Release notes"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    env:
+      SPARKLE_VERSION: "2.11.0"
+      REPO: ${{ github.repository }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve version and tag
+        id: meta
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            VERSION="${{ inputs.version }}"
+            BUILD="${{ inputs.build }}"
+            NOTES="${{ inputs.notes }}"
+            TAG="v${VERSION}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+            VERSION="${TAG#v}"
+            BUILD="$(python3 -c 'import re; t=open("CapCat.xcodeproj/project.xcproj").read(); m=re.search(r"\"CURRENT_PROJECT_VERSION\":\s*\"([^\"]+)\"", t); print(m.group(1) if m else "1")')"
+            NOTES="CapCat ${VERSION} (build ${BUILD})"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "build=${BUILD}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "notes=${NOTES:-CapCat ${VERSION} (build ${BUILD})}" >> "$GITHUB_OUTPUT"
+
+      - name: Import signing certificate (optional)
+        id: sign
+        if: env.MACOS_CERT_P12 != ''
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
+          KEYCHAIN_PASS="$(openssl rand -hex 16)"
+          echo "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -P "$MACOS_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security list-keychain -d user -s "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN"
+          rm -f "$RUNNER_TEMP/cert.p12"
+          echo "keychain=${KEYCHAIN}" >> "$GITHUB_OUTPUT"
+
+      - name: Update version numbers
+        run: |
+          python3 - "${{ steps.meta.outputs.version }}" "${{ steps.meta.outputs.build }}" <<'PY'
+          import re, sys
+          ver, build = sys.argv[1], sys.argv[2]
+          path = "CapCat.xcodeproj/project.xcproj"
+          text = open(path, "r", encoding="utf-8").read()
+          text = re.sub(r'("MARKETING_VERSION":\s*")[^"]+(")', rf'\g<1>{ver}\2', text)
+          text = re.sub(r'("CURRENT_PROJECT_VERSION":\s*")[^"]+(")', rf'\g<1>{build}\2', text)
+          open(path, "w", encoding="utf-8").write(text)
+          PY
+
+      - name: Archive CapCat
+        env:
+          HAS_CERT: ${{ secrets.MACOS_CERT_P12 != '' }}
+        run: |
+          SIGN_ARGS=()
+          if [[ "$HAS_CERT" != "true" ]]; then
+            SIGN_ARGS=(CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES)
+          fi
+          xcodebuild archive \
+            -project CapCat.xcodeproj \
+            -scheme CapCat \
+            -configuration Release \
+            -archivePath dist/archive/CapCat.xcarchive \
+            "${SIGN_ARGS[@]}"
+
+      - name: Package zip
+        run: |
+          mkdir -p dist/updates
+          APP_PATH="dist/archive/CapCat.xcarchive/Products/Applications/CapCat.app"
+          test -d "$APP_PATH"
+          ditto -c -k --keepParent "$APP_PATH" "dist/updates/CapCat-${{ steps.meta.outputs.version }}.zip"
+
+      - name: Generate signed appcast.xml
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+        run: |
+          if [[ -z "$SPARKLE_ED_PRIVATE_KEY" ]]; then
+            echo "Error: SPARKLE_ED_PRIVATE_KEY secret is not set."
+            echo "Export it locally with: .sparkle/bin/generate_keys -x /tmp/sparkle.key"
+            exit 1
+          fi
+          mkdir -p .sparkle
+          (cd .sparkle && gh release download "$SPARKLE_VERSION" --repo sparkle-project/Sparkle -p "Sparkle-${SPARKLE_VERSION}.tar.xz" --clobber && tar -xf "Sparkle-${SPARKLE_VERSION}.tar.xz" bin/generate_appcast && rm -f "Sparkle-${SPARKLE_VERSION}.tar.xz")
+          KEY_FILE="$RUNNER_TEMP/sparkle_ed_key"
+          printf '%s' "$SPARKLE_ED_PRIVATE_KEY" > "$KEY_FILE"
+          chmod 600 "$KEY_FILE"
+          .sparkle/bin/generate_appcast \
+            --ed-key-file "$KEY_FILE" \
+            --download-url-prefix "https://github.com/${REPO}/releases/download/${{ steps.meta.outputs.tag }}/" \
+            dist/updates
+          rm -f "$KEY_FILE"
+          test -f dist/updates/appcast.xml
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          ZIP="dist/updates/CapCat-${{ steps.meta.outputs.version }}.zip"
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP" "dist/updates/appcast.xml" --repo "$REPO" --clobber
+          else
+            gh release create "$TAG" "$ZIP" "dist/updates/appcast.xml" \
+              --repo "$REPO" \
+              --title "CapCat ${{ steps.meta.outputs.version }}" \
+              --notes "${{ steps.meta.outputs.notes }}"
+          fi
+
+      - name: Cleanup temp keychain
+        if: always() && steps.sign.outputs.keychain != ''
+        run: security delete-keychain "${{ steps.sign.outputs.keychain }}" || true

@@ -35,3 +35,11 @@ Xcode is not currently installed on this Mac (only Command Line Tools). Once Xco
 - **Back up your EdDSA private key** from Keychain (or export it with `.sparkle/bin/generate_keys -x <file>` and store it safely offline). Never commit it to Git.
 - Always increment the build number (`CURRENT_PROJECT_VERSION`) on every release so Sparkle detects the new version.
 - Always sign with the same `Apple Development` identity / Team ID so macOS keeps Screen Recording and Accessibility permissions after updating.
+
+## Optional: GitHub Actions release workflow
+A workflow is included at `.github/workflows/release.yml` (runs on `v*` tag push or manual dispatch).
+To use it:
+1. Export your Sparkle EdDSA private key locally (`.sparkle/bin/generate_keys -x /tmp/sparkle.key`), save its contents as GitHub repo secret **`SPARKLE_ED_PRIVATE_KEY`**, then delete `/tmp/sparkle.key`.
+2. *(Recommended so Screen Recording permission stays intact)* Export your `Apple Development` certificate as `.p12`, base64-encode it into secret **`MACOS_CERT_P12`**, and set **`MACOS_CERT_PASSWORD`**.
+3. Push a tag (e.g. `git tag v1.1 && git push origin v1.1`) or run **Actions -> Release CapCat -> Run workflow**.
+> Note: `CapCat.xcodeproj/project.xcproj` uses the Xcode 27 project format and macOS 26 deployment target; GitHub-hosted `macos-latest` must have a compatible Xcode version installed.
