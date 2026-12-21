@@ -101,6 +101,34 @@ extension KeyCombo {
     }
 }
 
+/// The real shortcut for an action, or a "Need setting" tag when it has none
+/// (never set, or macOS refused it because another app/the system already uses it).
+struct ActionShortcut: View {
+    let action: HotKeyAction
+    var style: KeyCaps.Style = .regular
+    var size: CGFloat = 11
+
+    var body: some View {
+        if let combo = HotKeyManager.shared.workingCombo(for: action) {
+            KeyCaps(combo: combo, style: style, size: size)
+        } else {
+            Text(L("ต้องตั้งค่า", "Need setting"))
+                .font(.system(size: size, weight: .semibold, design: .rounded))
+                .lineLimit(1)
+                .fixedSize()
+                .foregroundStyle(style == .onAccent ? AnyShapeStyle(.white) : AnyShapeStyle(Brand.primary))
+                .padding(.horizontal, 6)
+                .frame(minHeight: size * 1.8)
+                .background {
+                    RoundedRectangle(cornerRadius: 5)
+                        .strokeBorder(style: StrokeStyle(lineWidth: 0.8, dash: [3, 2]))
+                        .foregroundStyle(style == .onAccent ? AnyShapeStyle(.white.opacity(0.6)) : AnyShapeStyle(Brand.primary.opacity(0.6)))
+                }
+                .help(L("ยังไม่มีปุ่มลัดที่ใช้ได้ — ตั้งได้ที่ Settings › ปุ่มลัด", "No working shortcut — set one in Settings › Shortcuts"))
+        }
+    }
+}
+
 /// Small uppercase-style section label.
 struct SectionLabel: View {
     let title: String

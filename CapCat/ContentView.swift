@@ -50,7 +50,7 @@ private struct ActionSidebar: View {
             // Actions scroll when the window is short; header and status stay put.
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    HeroCaptureCard(combo: settings.hotKeys[.captureArea]) {
+                    HeroCaptureCard {
                         model.perform(.captureArea)
                     }
 
@@ -119,7 +119,6 @@ private struct ActionSidebar: View {
 
 /// The primary action, sized and colored to be found instantly.
 private struct HeroCaptureCard: View {
-    let combo: KeyCombo?
     let perform: () -> Void
 
     @State private var isHovering = false
@@ -142,7 +141,7 @@ private struct HeroCaptureCard: View {
                         .foregroundStyle(.white.opacity(0.82))
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
-                    KeyCaps(combo: combo, style: .onAccent, size: 9.5)
+                    ActionShortcut(action: .captureArea, style: .onAccent, size: 9.5)
                         .padding(.top, 3)
                 }
                 Spacer(minLength: 0)
@@ -202,7 +201,7 @@ private struct ActionRow: View {
 
                 Spacer(minLength: 6)
 
-                KeyCaps(combo: settings.hotKeys[action], size: 9.5)
+                ActionShortcut(action: action, size: 9.5)
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
@@ -264,7 +263,7 @@ private struct InstantReplayPanel: View {
                     HStack(spacing: 5) {
                         Image(systemName: "square.and.arrow.down")
                             .font(.system(size: 11, weight: .semibold))
-                        KeyCaps(combo: settings.hotKeys[.saveReplay], style: model.replay.isBuffering ? .onAccent : .regular, size: 8.5)
+                        ActionShortcut(action: .saveReplay, style: model.replay.isBuffering ? .onAccent : .regular, size: 8.5)
                     }
                     .foregroundStyle(model.replay.isBuffering ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
                     .padding(.horizontal, 8)

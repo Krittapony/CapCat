@@ -206,7 +206,7 @@ private struct HotKeySettingsView: View {
             }
 
             Section {
-                Button(L("คืนค่าเริ่มต้น (⌥⇧1 – ⌥⇧7)", "Restore Defaults (⌥⇧1 – ⌥⇧7)")) { settings.resetHotKeys() }
+                Button(L("คืนค่าเริ่มต้น (⌥⇧1 – ⌥⇧8)", "Restore Defaults (⌥⇧1 – ⌥⇧8)")) { settings.resetHotKeys() }
             }
         }
         .formStyle(.grouped)
@@ -314,6 +314,12 @@ struct HotKeyRecorder: View {
                     .frame(minWidth: 110)
             }
             .buttonStyle(.bordered)
+
+            if !isRecording && settings.hotKeys[action] != nil && HotKeyManager.shared.failedActions.contains(action) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .help(L("ปุ่มนี้ถูกระบบหรือแอปอื่นใช้อยู่ — กดตั้งปุ่มใหม่", "This shortcut is taken by macOS or another app — pick another one"))
+            }
 
             Button {
                 settings.setHotKey(nil, for: action)

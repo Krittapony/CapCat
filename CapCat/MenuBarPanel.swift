@@ -151,7 +151,7 @@ struct MenuBarPanel: View {
                         .foregroundStyle(.white.opacity(0.78))
                 }
                 Spacer(minLength: 6)
-                KeyCaps(combo: settings.hotKeys[.captureArea], style: .onAccent, size: 10)
+                ActionShortcut(action: .captureArea, style: .onAccent, size: 10)
             }
             .foregroundStyle(.white)
             .padding(12)
@@ -186,7 +186,7 @@ struct MenuBarPanel: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
-                KeyCaps(combo: settings.hotKeys[.stepRecorder], size: 8.5)
+                ActionShortcut(action: .stepRecorder, size: 8.5)
             }
             .padding(9)
             .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -201,7 +201,7 @@ struct MenuBarPanel: View {
             symbol: action.isRecording && model.recorder.isRecording ? "stop.fill" : action.symbol,
             title: title,
             tint: action.isRecording || (action == .saveReplay) ? (action == .saveReplay ? Brand.secondary : Brand.recording) : Brand.primary,
-            combo: settings.hotKeys[action]
+            shortcutAction: action
         ) {
             run(action)
         }
@@ -308,7 +308,7 @@ private struct MenuTile: View {
     let symbol: String
     let title: String
     let tint: Color
-    let combo: KeyCombo?
+    let shortcutAction: HotKeyAction
     let action: () -> Void
 
     @State private var isHovering = false
@@ -325,7 +325,7 @@ private struct MenuTile: View {
                     .font(.system(size: 12, weight: .semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                KeyCaps(combo: combo, size: 8.5)
+                ActionShortcut(action: shortcutAction, size: 8.5)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
