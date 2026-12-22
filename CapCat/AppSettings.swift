@@ -549,8 +549,21 @@ final class AppSettings {
         URL(fileURLWithPath: (saveFolderPath as NSString).expandingTildeInPath, isDirectory: true)
     }
 
+    /// Up to 1.3.1 the app had a placeholder bundle ID, and macOS stores settings per ID.
+    /// Copies them over once, before anything reads them; the old ones are left alone.
+    private static func importSettingsFromOldAppID(into d: UserDefaults) {
+        let doneKey = "importedOldAppIDSettings"
+        guard !d.bool(forKey: doneKey) else { return }
+        let current = Bundle.main.bundleIdentifier.flatMap { d.persistentDomain(forName: $0) } ?? [:]
+        for (key, value) in d.persistentDomain(forName: "devplaceholder.HX0WIRM6.CapCat") ?? [:] where current[key] == nil {
+            d.set(value, forKey: key)
+        }
+        d.set(true, forKey: doneKey)
+    }
+
     private init() {
         let d = UserDefaults.standard
+        Self.importSettingsFromOldAppID(into: d)
         afterCapture = AfterCaptureAction(rawValue: d.string(forKey: Keys.afterCapture) ?? "") ?? .openEditor
         imageFormat = ImageFormat(rawValue: d.string(forKey: Keys.imageFormat) ?? "") ?? .png
         saveFolderPath = d.string(forKey: Keys.saveFolderPath) ?? "~/Pictures/CapCat"

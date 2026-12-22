@@ -351,7 +351,7 @@ struct VideoPlayerScreen: View {
                 Button(action: controller.copyFile) {
                     ShortcutLabel(title: "Copy", systemImage: "doc.on.doc", keys: ["⌘", "C"])
                 }
-                .buttonStyle(.glass)
+                .glassButton()
                 .keyboardShortcut("c", modifiers: .command)
                 .disabled(controller.isBusy)
 
@@ -360,7 +360,7 @@ struct VideoPlayerScreen: View {
                                   systemImage: controller.isSaved ? "checkmark" : "square.and.arrow.down",
                                   keys: ["⌘", "S"], onAccent: !controller.isSaved)
                 }
-                .buttonStyle(.glassProminent)
+                .glassButton(prominent: true)
                 .keyboardShortcut("s", modifiers: .command)
                 .disabled(controller.isSaved || controller.isBusy)
             }
@@ -387,7 +387,7 @@ struct VideoPlayerScreen: View {
                     if controller.isExporting {
                         ProgressView(controller.progressText ?? L("กำลังบันทึก…", "Saving…"))
                             .padding(20)
-                            .glassEffect(in: .rect(cornerRadius: 16))
+                            .glassPanel(in: .rect(cornerRadius: 16))
                     }
                 }
         }

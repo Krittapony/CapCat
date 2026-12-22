@@ -164,7 +164,7 @@ struct EditorView: View {
             Button(action: save) {
                 ShortcutLabel(title: "Save", systemImage: "square.and.arrow.down", keys: ["⌘", "S"])
             }
-            .buttonStyle(.glass)
+            .glassButton()
             .keyboardShortcut("s", modifiers: .command)
             .help(L("บันทึกลงโฟลเดอร์ (⌘S)", "Save to folder (⌘S)"))
 
@@ -172,7 +172,7 @@ struct EditorView: View {
                 ShortcutLabel(title: "Copy", systemImage: "doc.on.doc.fill", keys: ["⌘", "C"], onAccent: true)
                     .padding(.horizontal, 2)
             }
-            .buttonStyle(.glassProminent)
+            .glassButton(prominent: true)
             .keyboardShortcut(model.isEditingText ? nil : KeyboardShortcut("c", modifiers: .command))
             .help(L("คัดลอกภาพ (⌘C)", "Copy image (⌘C)"))
         }
@@ -225,7 +225,7 @@ struct EditorView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .glassEffect()
+        .glassPanel(in: .capsule)
     }
 
     private func toolButton(_ tool: AnnotationTool) -> some View {

@@ -42,4 +42,4 @@ To use it:
 1. Export your Sparkle EdDSA private key locally (`.sparkle/bin/generate_keys -x /tmp/sparkle.key`), save its contents as GitHub repo secret **`SPARKLE_ED_PRIVATE_KEY`**, then delete `/tmp/sparkle.key`.
 2. *(Recommended so Screen Recording permission stays intact)* Export your `Apple Development` certificate as `.p12`, base64-encode it into secret **`MACOS_CERT_P12`**, and set **`MACOS_CERT_PASSWORD`**.
 3. Push a tag (e.g. `git tag v1.1 && git push origin v1.1`) or run **Actions -> Release CapCat -> Run workflow**.
-> Note: `CapCat.xcodeproj/project.xcproj` uses the Xcode 27 project format and macOS 26 deployment target; GitHub-hosted `macos-latest` must have a compatible Xcode version installed.
+> Note: `CapCat.xcodeproj/project.xcproj` uses the Xcode 27 project format and macOS 15 deployment target; GitHub-hosted `macos-latest` must have a compatible Xcode version installed.

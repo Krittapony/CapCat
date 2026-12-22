@@ -196,3 +196,50 @@ struct ChipPicker<Value: Hashable>: View {
         .fixedSize()
     }
 }
+
+// MARK: - macOS 15 fallbacks
+
+extension View {
+    /// Liquid Glass on macOS 26 and later; the classic translucent material before that.
+    @ViewBuilder
+    func glassPanel(tint: Color? = nil, interactive: Bool = false, in shape: some InsettableShape) -> some View {
+        if #available(macOS 26, *) {
+            glassEffect(.regular.tint(tint).interactive(interactive), in: shape)
+        } else {
+            background(tint ?? .clear, in: shape)
+                .background(.regularMaterial, in: shape)
+                .overlay { shape.strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5).allowsHitTesting(false) }
+        }
+    }
+
+    @ViewBuilder
+    func glassButton(prominent: Bool = false) -> some View {
+        if #available(macOS 26, *) {
+            if prominent { buttonStyle(.glassProminent) } else { buttonStyle(.glass) }
+        } else {
+            if prominent { buttonStyle(.borderedProminent) } else { buttonStyle(.bordered) }
+        }
+    }
+
+    /// Lets a drag carry every selected file. Before macOS 26 a drag carries one file;
+    /// `FileBrowser.drop` still moves the whole selection when it lands inside CapCat.
+    @ViewBuilder
+    func fileDragContainer(selection: [URL]) -> some View {
+        if #available(macOS 26, *) {
+            dragContainer(for: URL.self, itemID: \.self) { urls in urls }
+                .dragContainerSelection(selection)
+                .dragPreviewsFormation(.stack)
+        } else {
+            self
+        }
+    }
+
+    @ViewBuilder
+    func draggableFile(_ url: URL) -> some View {
+        if #available(macOS 26, *) {
+            draggable(containerItemID: url)
+        } else {
+            draggable(url)
+        }
+    }
+}

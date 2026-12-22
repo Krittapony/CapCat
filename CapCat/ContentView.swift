@@ -78,7 +78,7 @@ private struct ActionSidebar: View {
             SystemStatusView(compact: true)
                 .padding(10)
         }
-        .glassEffect(.regular, in: .rect(cornerRadius: 24))
+        .glassPanel(in: .rect(cornerRadius: 24))
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
@@ -304,7 +304,7 @@ private struct StatusPill: View {
             .foregroundStyle(tint)
             .padding(.horizontal, 9)
             .padding(.vertical, 4)
-            .glassEffect(.regular.tint(tint.opacity(0.15)), in: .capsule)
+            .glassPanel(tint: tint.opacity(0.15), in: .capsule)
     }
 }
 
@@ -331,7 +331,7 @@ private struct RecordingPill: View {
             .padding(.vertical, 5)
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.tint(Brand.recording.opacity(0.25)).interactive(), in: .capsule)
+        .glassPanel(tint: Brand.recording.opacity(0.25), interactive: true, in: .capsule)
         .help(L("หยุดอัด", "Stop recording"))
     }
 

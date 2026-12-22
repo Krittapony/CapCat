@@ -85,7 +85,7 @@ struct MenuBarPanel: View {
                     .frame(width: 28, height: 28)
             }
             .buttonStyle(.plain)
-            .glassEffect(.regular.interactive(), in: .circle)
+            .glassPanel(interactive: true, in: .circle)
             .help(L("ตรวจหาอัปเดต…", "Check for Updates…"))
 
             Button {
@@ -98,7 +98,7 @@ struct MenuBarPanel: View {
                     .frame(width: 28, height: 28)
             }
             .buttonStyle(.plain)
-            .glassEffect(.regular.interactive(), in: .circle)
+            .glassPanel(interactive: true, in: .circle)
             .help(L("ตั้งค่า", "Settings"))
         }
     }

@@ -111,9 +111,7 @@ struct FileBrowserView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             // Dragging a selected card carries every selected item — into CapCat folders
             // and out to Finder, OneDrive, Slack, etc.
-            .dragContainer(for: URL.self, itemID: \.self) { urls in urls }
-            .dragContainerSelection(browser.selectedURLs)
-            .dragPreviewsFormation(.stack)
+            .fileDragContainer(selection: browser.selectedURLs)
             .animation(.snappy, value: browser.visibleFiles.map(\.id))
             .animation(.snappy, value: browser.visibleFolders.map(\.id))
         }
@@ -497,7 +495,7 @@ private extension View {
         return onTapGesture(count: 2) { browser.open(entry.url) }
             .simultaneousGesture(TapGesture().onEnded { browser.click(entry.url) })
             .onHover { hovering in withAnimation(.snappy(duration: 0.12)) { isHovering.wrappedValue = hovering } }
-            .draggable(containerItemID: entry.url)
+            .draggableFile(entry.url)
             .dropDestination(for: URL.self) { urls, _ in
                 browser.drop(urls, into: entry.url)
                 return true
@@ -776,7 +774,7 @@ private struct FileCard: View {
         .onHover { hovering in withAnimation(.snappy(duration: 0.15)) { isHovering = hovering } }
         .animation(.snappy(duration: 0.15), value: isSelected)
         // Drag onto a folder to move (the whole selection comes along), or out to Jira / Slack / Finder.
-        .draggable(containerItemID: entry.url)
+        .draggableFile(entry.url)
         .contextMenu { FileContextMenu(entry: entry) }
     }
 }
@@ -909,7 +907,7 @@ private struct BatchRenameSheet: View {
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
-                .buttonStyle(.glassProminent)
+                .glassButton(prominent: true)
             }
         }
         .padding(22)

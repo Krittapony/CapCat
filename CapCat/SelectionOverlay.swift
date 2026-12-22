@@ -298,7 +298,7 @@ private struct SelectionOverlayView: View {
                     .font(.callout.weight(.medium))
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
-                    .glassEffect()
+                    .glassPanel(in: .capsule)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 48)
                     .allowsHitTesting(false)
