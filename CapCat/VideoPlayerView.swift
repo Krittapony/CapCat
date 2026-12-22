@@ -27,6 +27,8 @@ enum VideoPlayerWindowManager {
         window.title = url.deletingPathExtension().lastPathComponent
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
+        // The player is always black, so its controls must be light even in the light theme.
+        window.appearance = NSAppearance(named: .darkAqua)
         window.toolbar = NSToolbar()
         window.toolbarStyle = .unified
         window.isReleasedWhenClosed = false
@@ -306,12 +308,6 @@ struct VideoPlayerScreen: View {
 
                 Spacer()
 
-                Button { Task { await controller.captureFrame() } } label: {
-                    Label(L("จับภาพเฟรมนี้", "Grab Frame"), systemImage: "camera.viewfinder")
-                }
-                .help(L("เปิดเฟรมนี้ใน Editor", "Open this frame in the editor"))
-                .disabled(controller.isBusy)
-
                 if controller.isSaved {
                     Button(action: controller.revealInFinder) {
                         Image(systemName: "folder")
@@ -322,30 +318,6 @@ struct VideoPlayerScreen: View {
                 Button(action: onClose) {
                     ShortcutLabel(title: L("ปิด", "Close"), keys: AppSettings.shared.closeKeySymbols)
                 }
-                .disabled(controller.isBusy)
-
-                Menu {
-                    Section("GIF") {
-                        ForEach(VideoExportOption.gifOptions) { option in
-                            Button(option.title) { Task { await controller.export(option) } }
-                        }
-                    }
-                    Section("MP4") {
-                        ForEach(VideoExportOption.mp4Options) { option in
-                            Button(option.title) { Task { await controller.export(option) } }
-                        }
-                    }
-                } label: {
-                    Label(L("Export", "Export"), systemImage: "square.and.arrow.up")
-                }
-                .fixedSize()
-                .help(L("แปลงเป็น GIF หรือ MP4 ขนาดเล็กลง สำหรับแนบ Jira / Teams", "Convert to GIF or a smaller MP4 for Jira / Teams"))
-                .disabled(controller.isBusy)
-
-                Button { Task { await controller.trim() } } label: {
-                    ShortcutLabel(title: L("ตัด", "Trim"), systemImage: "scissors", keys: ["⌘", "T"])
-                }
-                .keyboardShortcut("t", modifiers: .command)
                 .disabled(controller.isBusy)
 
                 Button(action: controller.copyFile) {
@@ -390,6 +362,43 @@ struct VideoPlayerScreen: View {
                             .glassPanel(in: .rect(cornerRadius: 16))
                     }
                 }
+
+            // Editing tools sit right under the timeline; the top bar is for the file itself.
+            HStack(spacing: 10) {
+                Button { Task { await controller.trim() } } label: {
+                    ShortcutLabel(title: L("ตัดหัวท้ายวิดีโอ", "Trim Video"), systemImage: "scissors", keys: ["⌘", "T"])
+                }
+                .help(L("เลือกช่วงที่จะเก็บ แล้วตัดส่วนหัวและท้ายออก", "Choose the part to keep and cut the start and end"))
+                .keyboardShortcut("t", modifiers: .command)
+                .disabled(controller.isBusy)
+
+                Button { Task { await controller.captureFrame() } } label: {
+                    Label(L("จับภาพเฟรมนี้", "Grab Frame"), systemImage: "camera.viewfinder")
+                }
+                .help(L("เปิดเฟรมนี้ใน Editor", "Open this frame in the editor"))
+                .disabled(controller.isBusy)
+
+                Menu {
+                    Section("GIF") {
+                        ForEach(VideoExportOption.gifOptions) { option in
+                            Button(option.title) { Task { await controller.export(option) } }
+                        }
+                    }
+                    Section("MP4") {
+                        ForEach(VideoExportOption.mp4Options) { option in
+                            Button(option.title) { Task { await controller.export(option) } }
+                        }
+                    }
+                } label: {
+                    Label(L("แปลงเป็น GIF / MP4", "Convert to GIF / MP4"), systemImage: "square.and.arrow.up")
+                }
+                .fixedSize()
+                .help(L("แปลงเป็น GIF หรือ MP4 ขนาดเล็กลง สำหรับแนบ Jira / Teams", "Convert to GIF or a smaller MP4 for Jira / Teams"))
+                .disabled(controller.isBusy)
+            }
+            .controlSize(.large)
+            .frame(maxWidth: .infinity)
+            .frame(height: 56)
         }
         .background(Color.black)
         .ignoresSafeArea(.container, edges: .top)
