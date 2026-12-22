@@ -11,6 +11,8 @@ enum HotKeyAction: String, CaseIterable, Identifiable, Codable {
     case recordFullScreen
     case saveReplay
     case stepRecorder
+    /// Pause / resume the running video recording. Kept last so existing shortcut IDs don't shift.
+    case pauseRecording
 
     var id: String { rawValue }
 
@@ -24,6 +26,7 @@ enum HotKeyAction: String, CaseIterable, Identifiable, Codable {
         case .recordFullScreen: L("อัดวิดีโอเต็มจอ", "Record Full Screen")
         case .saveReplay: L("เก็บคลิปย้อนหลัง", "Save Replay Clip")
         case .stepRecorder: L("บันทึกขั้นตอน", "Step Recorder")
+        case .pauseRecording: L("พัก / อัดต่อ วิดีโอ", "Pause / Resume Recording")
         }
     }
 
@@ -38,6 +41,7 @@ enum HotKeyAction: String, CaseIterable, Identifiable, Codable {
         case .recordFullScreen: L("อัดเต็มจอ", "Record Screen")
         case .saveReplay: L("เก็บย้อนหลัง", "Save Replay")
         case .stepRecorder: L("บันทึกขั้นตอน", "Step Recorder")
+        case .pauseRecording: L("พัก / อัดต่อ", "Pause / Resume")
         }
     }
 
@@ -51,6 +55,7 @@ enum HotKeyAction: String, CaseIterable, Identifiable, Codable {
         case .recordFullScreen: L("กดซ้ำเพื่อหยุด", "Press again to stop")
         case .saveReplay: L("เก็บวิดีโอวินาทีล่าสุด", "Save the last few seconds")
         case .stepRecorder: L("คลิกที่ไหนก็จับภาพให้ เรียงเป็นขั้นตอน", "Every click becomes a numbered screenshot")
+        case .pauseRecording: L("ใช้ได้ระหว่างอัดวิดีโอ", "Works while a video is recording")
         }
     }
 
@@ -64,12 +69,13 @@ enum HotKeyAction: String, CaseIterable, Identifiable, Codable {
         case .recordFullScreen: "video.fill"
         case .saveReplay: "gobackward"
         case .stepRecorder: "cursorarrow.click.2"
+        case .pauseRecording: "pause.circle"
         }
     }
 
     var tint: Color {
         switch self {
-        case .recordArea, .recordFullScreen: Brand.recording
+        case .recordArea, .recordFullScreen, .pauseRecording: Brand.recording
         case .saveReplay: Brand.secondary
         default: Brand.primary
         }
@@ -90,6 +96,7 @@ enum HotKeyAction: String, CaseIterable, Identifiable, Codable {
         case .captureText: keyCode = kVK_ANSI_6
         case .saveReplay: keyCode = kVK_ANSI_7
         case .stepRecorder: keyCode = kVK_ANSI_8
+        case .pauseRecording: keyCode = kVK_ANSI_9
         }
         return KeyCombo(keyCode: UInt32(keyCode), carbonModifiers: modifiers)
     }
@@ -171,6 +178,51 @@ struct KeyCombo: Codable, Hashable {
         kVK_F13: "F13", kVK_F14: "F14", kVK_F15: "F15", kVK_F16: "F16", kVK_F17: "F17",
         kVK_F18: "F18", kVK_F19: "F19"
     ]
+}
+
+/// Output resolution for screen recordings and Instant Replay: Ultra High / High / Medium.
+enum VideoResolution: String, CaseIterable, Identifiable {
+    /// Full Retina pixels (sharpest, biggest files).
+    case native
+    /// Fit inside 1920×1080.
+    case p1080
+    /// Fit inside 1280×720.
+    case p720
+
+    var id: String { rawValue }
+
+    /// Older builds had a "standard (1x)" option; it maps to High.
+    init?(stored: String) {
+        if stored == "standard" { self = .p1080 } else { self.init(rawValue: stored) }
+    }
+
+    var title: String {
+        switch self {
+        case .native: L("Ultra High (Retina เต็ม คมสุด ไฟล์ใหญ่)", "Ultra High (full Retina, sharpest, largest)")
+        case .p1080: L("High (ไม่เกิน 1080p)", "High (up to 1080p)")
+        case .p720: L("Medium (ไม่เกิน 720p ไฟล์เล็ก)", "Medium (up to 720p, smallest)")
+        }
+    }
+
+    /// Even pixel size (H.264 needs even numbers) for an area of `points` on a screen with `scale`.
+    /// Never upscales and always keeps the aspect ratio.
+    func pixelSize(for points: CGSize, scale: CGFloat) -> (width: Int, height: Int) {
+        let full = CGSize(width: points.width * scale, height: points.height * scale)
+        let target: CGSize
+        switch self {
+        case .native: target = full
+        case .p1080: target = Self.fit(full, in: CGSize(width: 1920, height: 1080))
+        case .p720: target = Self.fit(full, in: CGSize(width: 1280, height: 720))
+        }
+        return (evenDimension(target.width), evenDimension(target.height))
+    }
+
+    private static func fit(_ size: CGSize, in box: CGSize) -> CGSize {
+        // Portrait areas: compare against the box turned sideways so tall areas aren't over-shrunk.
+        let bounds = size.width >= size.height ? box : CGSize(width: box.height, height: box.width)
+        let ratio = min(1, bounds.width / max(size.width, 1), bounds.height / max(size.height, 1))
+        return CGSize(width: size.width * ratio, height: size.height * ratio)
+    }
 }
 
 /// What happens immediately after a screenshot is taken.
@@ -324,11 +376,13 @@ final class AppSettings {
         static let browserFolder = "browserFolder"
         static let browserFilter = "browserFilter"
         static let browserSort = "browserSort"
+        static let browserViewMode = "browserViewMode"
         static let editorCloseKeys = "editorCloseKeys"
         static let closeEditorAfterExport = "closeEditorAfterExport"
         static let autoSelectWindow = "autoSelectWindow"
         static let showDockIcon = "showDockIcon"
         static let videoFPS = "videoFPS"
+        static let videoResolution = "videoResolution"
         static let showCursor = "showCursor"
         static let showMouseClicks = "showMouseClicks"
         static let captureSystemAudio = "captureSystemAudio"
@@ -399,6 +453,9 @@ final class AppSettings {
     var browserSort: String {
         didSet { defaults.set(browserSort, forKey: Keys.browserSort) }
     }
+    var browserViewMode: String {
+        didSet { defaults.set(browserViewMode, forKey: Keys.browserViewMode) }
+    }
 
     var captureSound: CaptureSound {
         didSet { defaults.set(captureSound.rawValue, forKey: Keys.captureSound) }
@@ -429,6 +486,13 @@ final class AppSettings {
     }
     var videoFPS: Int {
         didSet { defaults.set(videoFPS, forKey: Keys.videoFPS) }
+    }
+    var videoResolution: VideoResolution {
+        didSet {
+            defaults.set(videoResolution.rawValue, forKey: Keys.videoResolution)
+            // A running Instant Replay buffer keeps its old size until restarted.
+            if oldValue != videoResolution { Task { await AppModel.shared.restartInstantReplayIfNeeded() } }
+        }
     }
     var showCursor: Bool {
         didSet { defaults.set(showCursor, forKey: Keys.showCursor) }
@@ -502,6 +566,7 @@ final class AppSettings {
         browserFolder = d.string(forKey: Keys.browserFolder) ?? ""
         browserFilter = d.string(forKey: Keys.browserFilter) ?? ""
         browserSort = d.string(forKey: Keys.browserSort) ?? ""
+        browserViewMode = d.string(forKey: Keys.browserViewMode) ?? ""
         if let stored = d.string(forKey: Keys.captureSound), let sound = CaptureSound(rawValue: stored) {
             captureSound = sound
         } else {
@@ -517,6 +582,7 @@ final class AppSettings {
         autoSelectWindow = d.object(forKey: Keys.autoSelectWindow) as? Bool ?? true
         showDockIcon = d.object(forKey: Keys.showDockIcon) as? Bool ?? false
         videoFPS = d.object(forKey: Keys.videoFPS) as? Int ?? 30
+        videoResolution = VideoResolution(stored: d.string(forKey: Keys.videoResolution) ?? "") ?? .native
         showCursor = d.object(forKey: Keys.showCursor) as? Bool ?? true
         showMouseClicks = d.object(forKey: Keys.showMouseClicks) as? Bool ?? true
         captureSystemAudio = d.object(forKey: Keys.captureSystemAudio) as? Bool ?? false

@@ -19,6 +19,9 @@ struct SettingsView: View {
             Tab(L("ความเป็นส่วนตัว", "Privacy"), systemImage: "eye.slash") {
                 PrivacySettingsView()
             }
+            Tab("Sponsors", systemImage: "heart") {
+                SupportSettingsView()
+            }
         }
         .frame(width: 580)
     }
@@ -160,8 +163,8 @@ private struct FileSettingsView: View {
             } header: {
                 Text(L("รูปแบบชื่อไฟล์", "File Name Pattern"))
             } footer: {
-                Text(L("{type} ประเภท • {date} วันที่ • {time} เวลา • {app} แอปที่ใช้อยู่ตอนจับภาพ • {n} ลำดับ",
-                       "{type} type • {date} date • {time} time • {app} app in front when capturing • {n} number"))
+                Text(L("{type} ประเภท   {date} วันที่   {time} เวลา   {app} แอปที่ใช้อยู่ตอนจับภาพ   {n} ลำดับ",
+                       "{type} type, {date} date, {time} time, {app} app in front when capturing, {n} number"))
                     .foregroundStyle(.secondary)
             }
         }
@@ -206,7 +209,7 @@ private struct HotKeySettingsView: View {
             }
 
             Section {
-                Button(L("คืนค่าเริ่มต้น (⌥⇧1 – ⌥⇧8)", "Restore Defaults (⌥⇧1 – ⌥⇧8)")) { settings.resetHotKeys() }
+                Button(L("คืนค่าเริ่มต้น (⌥⇧1 ถึง ⌥⇧9)", "Restore Defaults (⌥⇧1 to ⌥⇧9)")) { settings.resetHotKeys() }
             }
         }
         .formStyle(.grouped)
@@ -220,6 +223,17 @@ private struct VideoSettingsView: View {
     var body: some View {
         Form {
             Section(L("วิดีโอ", "Video")) {
+                Picker(L("ความละเอียด", "Resolution"), selection: $settings.videoResolution) {
+                    ForEach(VideoResolution.allCases) { Text($0.title).tag($0) }
+                }
+                if let screen = NSScreen.main {
+                    let size = settings.videoResolution.pixelSize(for: screen.frame.size, scale: screen.backingScaleFactor)
+                    LabeledContent(L("อัดเต็มจอนี้จะได้", "Full screen on this display")) {
+                        Text("\(size.width) × \(size.height) px")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 Picker(L("เฟรมเรต", "Frame rate"), selection: $settings.videoFPS) {
                     Text("30 fps").tag(30)
                     Text("60 fps").tag(60)
@@ -318,7 +332,7 @@ struct HotKeyRecorder: View {
             if !isRecording && settings.hotKeys[action] != nil && HotKeyManager.shared.failedActions.contains(action) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
-                    .help(L("ปุ่มนี้ถูกระบบหรือแอปอื่นใช้อยู่ — กดตั้งปุ่มใหม่", "This shortcut is taken by macOS or another app — pick another one"))
+                    .help(L("ปุ่มนี้ถูกระบบหรือแอปอื่นใช้อยู่ กดตั้งปุ่มใหม่", "This shortcut is taken by macOS or another app. Pick another one"))
             }
 
             Button {
@@ -406,5 +420,68 @@ private struct UpdateSettingsSection: View {
             }
             .disabled(updater.isAvailable && !updater.canCheckForUpdates)
         }
+    }
+}
+
+
+/// "Sponsors" tab: GitHub Sponsors link + PromptPay QR (asset "PromptPayQR", shown only once added).
+private struct SupportSettingsView: View {
+    private static let sponsorsURL = URL(string: "https://github.com/sponsors/Krittapony")!
+
+    var body: some View {
+        Form {
+            Section {
+                VStack(spacing: 8) {
+                    Image("AppLogo")
+                        .resizable()
+                        .frame(width: 56, height: 56)
+                    Text(L("Sponsors CapCat", "Sponsor CapCat"))
+                        .font(.system(size: 17, weight: .bold, design: .rounded))
+                    Text(L("CapCat ใช้ฟรี ถ้าช่วยให้งานทดสอบง่ายขึ้น เลี้ยงกาแฟคนทำได้ที่นี่",
+                           "CapCat is free. If it makes your testing easier, you can buy the maker a coffee here."))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+            }
+
+            Section("GitHub Sponsors") {
+                Button {
+                    NSWorkspace.shared.open(Self.sponsorsURL)
+                } label: {
+                    Label(L("สนับสนุนผ่าน GitHub Sponsors", "Sponsor on GitHub"), systemImage: "heart.fill")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Brand.primary)
+            }
+
+            Section(L("PromptPay (โอนจากแอปธนาคาร)", "PromptPay (Thai bank apps)")) {
+                if let qr = NSImage(named: "PromptPayQR") {
+                    HStack {
+                        Spacer()
+                        // The bank's whole QR card (portrait), shown at a size a phone camera can scan.
+                        Image(nsImage: qr)
+                            .resizable()
+                            .interpolation(.high)
+                            .scaledToFit()
+                            .frame(height: 340)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+                        Spacer()
+                    }
+                    Text(L("สแกนด้วยแอปธนาคารเพื่อโอนเงิน", "Scan with any Thai bank app"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                } else {
+                    Text(L("ยังไม่ได้ใส่ QR", "QR not added yet"))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(height: 640)
     }
 }

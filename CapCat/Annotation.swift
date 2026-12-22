@@ -56,12 +56,12 @@ enum AnnotationTool: String, CaseIterable, Identifiable {
 
     var hint: String {
         switch self {
-        case .select: L("ลากเพื่อย้าย • Delete เพื่อลบ", "Drag to move • Delete to remove")
+        case .select: L("ลากเพื่อย้าย  กด Delete เพื่อลบ", "Drag to move, Delete to remove")
         case .arrow, .line: L("Shift = ล็อกมุม 45°", "Shift = snap to 45°")
         case .rectangle, .ellipse: L("Shift = วงกลม / สี่เหลี่ยมจัตุรัส", "Shift = perfect circle / square")
         case .pen: ""
         case .highlighter: ""
-        case .text: L("คลิกเพื่อพิมพ์ • ↩ ยืนยัน", "Click to type • ↩ to confirm")
+        case .text: L("คลิกเพื่อพิมพ์  กด ↩ ยืนยัน", "Click to type, ↩ to confirm")
         case .step: L("คลิกเพื่อวางหมายเลข", "Click to place a number")
         case .pixelate: ""
         case .ocr: L("ลากคลุมข้อความเพื่อคัดลอก", "Drag over text to copy it")

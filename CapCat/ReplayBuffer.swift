@@ -46,8 +46,10 @@ final class ReplayBuffer: NSObject {
         let filter = SCContentFilter(display: display, excludingApplications: ownApp, exceptingWindows: [])
 
         let config = SCStreamConfiguration()
-        config.width = evenDimension(CGFloat(display.width) * screen.backingScaleFactor)
-        config.height = evenDimension(CGFloat(display.height) * screen.backingScaleFactor)
+        let pixels = AppSettings.shared.videoResolution.pixelSize(
+            for: CGSize(width: display.width, height: display.height), scale: screen.backingScaleFactor)
+        config.width = pixels.width
+        config.height = pixels.height
         config.minimumFrameInterval = CMTime(value: 1, timescale: 30)
         config.showsCursor = settings.showCursor
         config.showMouseClicks = settings.showMouseClicks

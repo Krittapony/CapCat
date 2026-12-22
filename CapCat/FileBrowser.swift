@@ -7,8 +7,8 @@ struct FileEntry: Identifiable, Hashable {
     let isFolder: Bool
     let date: Date
     let size: Int64
-    /// Number of media files inside (folders only).
-    let itemCount: Int
+    /// What's directly inside (folders only).
+    var contents = FolderContents()
 
     var id: URL { url }
     /// Uses the known folder flag (no disk access — this runs on every render and sort).
@@ -17,6 +17,54 @@ struct FileEntry: Identifiable, Hashable {
         return url.deletingPathExtension().lastPathComponent
     }
     var isVideo: Bool { CaptureItem.videoExtensions.contains(url.pathExtension.lowercased()) }
+}
+
+/// What a folder directly holds.
+struct FolderContents: Hashable {
+    var images = 0
+    var videos = 0
+    var folders = 0
+    /// A capture to show as the folder's picture.
+    var cover: URL?
+
+    /// "8 images, 1 video"
+    var text: String {
+        func part(_ count: Int, _ thai: String, _ english: String) -> String? {
+            count == 0 ? nil : L("\(count) \(thai)", "\(count) \(english)\(count == 1 ? "" : "s")")
+        }
+        let parts = [part(folders, "โฟลเดอร์", "folder"), part(images, "ภาพ", "image"), part(videos, "วิดีโอ", "video")].compactMap { $0 }
+        return parts.isEmpty ? L("ว่าง", "Empty") : parts.joined(separator: ", ")
+    }
+}
+
+/// How the browser shows folders.
+enum FolderViewMode: String, CaseIterable, Identifiable {
+    case grid, list, tree
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .grid: L("การ์ด", "Grid")
+        case .list: L("รายการ", "List")
+        case .tree: L("โครงสร้างโฟลเดอร์", "Folder tree")
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .grid: "square.grid.2x2"
+        case .list: "list.bullet"
+        case .tree: "sidebar.left"
+        }
+    }
+}
+
+/// One visible row of the folder tree.
+struct FolderTreeRow: Identifiable {
+    let entry: FileEntry
+    let depth: Int
+    let isExpanded: Bool
+
+    var id: URL { entry.url }
 }
 
 enum FileFilter: String, CaseIterable, Identifiable {
@@ -40,7 +88,7 @@ enum FileSort: String, CaseIterable, Identifiable {
         switch self {
         case .newest: L("ใหม่สุดก่อน", "Newest first")
         case .oldest: L("เก่าสุดก่อน", "Oldest first")
-        case .name: L("ชื่อ A–Z", "Name A–Z")
+        case .name: L("ชื่อ A ถึง Z", "Name A to Z")
         case .size: L("ขนาดใหญ่สุดก่อน", "Largest first")
         }
     }
@@ -113,6 +161,21 @@ final class FileBrowser {
     var sort: FileSort {
         didSet { AppSettings.shared.browserSort = sort.rawValue }
     }
+    var viewMode: FolderViewMode {
+        didSet {
+            AppSettings.shared.browserViewMode = viewMode.rawValue
+            // The tree hides the folder section, so nothing invisible may stay selected.
+            selection.removeAll()
+            expandToCurrent()
+            reload()
+        }
+    }
+    /// Rows of the folder tree (tree view only).
+    private(set) var treeRows: [FolderTreeRow] = []
+    private var expanded: Set<[String]> = []
+    /// Total size of each listed folder, filled in the background (list view only).
+    private(set) var folderSizes: [URL: Int64] = [:]
+    @ObservationIgnored private var sizeTask: Task<Void, Never>?
 
     /// UI requests raised from cards / menus, presented by the browser view.
     var renameRequest: URL?
@@ -126,16 +189,20 @@ final class FileBrowser {
         let settings = AppSettings.shared
         filter = FileFilter(rawValue: settings.browserFilter) ?? .all
         sort = FileSort(rawValue: settings.browserSort) ?? .newest
+        viewMode = FolderViewMode(rawValue: settings.browserViewMode) ?? .grid
         // Restore the folder the user had open last time, if it still exists.
         let root = settings.saveFolderURL.standardizedFileURL
         let remembered = settings.browserFolder.isEmpty ? root : root.appending(path: settings.browserFolder, directoryHint: .isDirectory)
         currentFolder = FileManager.default.fileExists(atPath: remembered.path(percentEncoded: false)) ? remembered.standardizedFileURL : root
+        expandToCurrent()
         reload()
     }
 
     // MARK: - Navigation
 
     var rootFolder: URL { settings.saveFolderURL.standardizedFileURL }
+    /// The save folder's own name, shown wherever the root appears.
+    var rootName: String { rootFolder.lastPathComponent }
     var isAtRoot: Bool { currentFolder.isSameLocation(as: rootFolder) }
 
     /// Folders from the root down to the current one, for the breadcrumb.
@@ -191,6 +258,7 @@ final class FileBrowser {
         selection.removeAll()
         searchText = ""
         rememberFolder()
+        expandToCurrent()
         reload()
     }
 
@@ -227,10 +295,10 @@ final class FileBrowser {
             let date = values?.creationDate ?? .distantPast
             if values?.isDirectory == true, values?.isPackage != true {
                 newFolders.append(FileEntry(url: url.standardizedFileURL, isFolder: true, date: date, size: 0,
-                                            itemCount: Self.mediaCount(in: url)))
+                                            contents: Self.contents(of: url)))
             } else if allowed.contains(url.pathExtension.lowercased()) {
                 newFiles.append(FileEntry(url: url.standardizedFileURL, isFolder: false, date: date,
-                                          size: Int64(values?.fileSize ?? 0), itemCount: 0))
+                                          size: Int64(values?.fileSize ?? 0)))
             }
         }
         folders = newFolders.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -238,17 +306,116 @@ final class FileBrowser {
         // Drop selections that no longer exist.
         let existing = Set(newFolders.map(\.url) + newFiles.map(\.url))
         selection = selection.intersection(existing)
+        treeRows = viewMode == .tree ? makeTreeRows() : []
+        loadFolderSizes()
     }
 
-    private static func mediaCount(in folder: URL) -> Int {
-        let allowed = CaptureItem.imageExtensions.union(CaptureItem.videoExtensions)
-        let urls = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
-        return urls.filter { allowed.contains($0.pathExtension.lowercased()) }.count
+    private static func contents(of folder: URL) -> FolderContents {
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isPackageKey]
+        let urls = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])) ?? []
+        var result = FolderContents()
+        for url in urls {
+            let values = try? url.resourceValues(forKeys: keys)
+            let ext = url.pathExtension.lowercased()
+            if values?.isDirectory == true {
+                if values?.isPackage != true { result.folders += 1 }
+                continue
+            } else if CaptureItem.imageExtensions.contains(ext) {
+                result.images += 1
+            } else if CaptureItem.videoExtensions.contains(ext) {
+                result.videos += 1
+            } else {
+                continue
+            }
+            // File names start with a date or step number, so the last name is normally the newest.
+            if url.lastPathComponent > (result.cover?.lastPathComponent ?? "") { result.cover = url }
+        }
+        return result
     }
 
+    /// Adds up folder sizes off the main thread; big libraries would freeze the window otherwise.
+    private func loadFolderSizes() {
+        sizeTask?.cancel()
+        guard viewMode == .list else { return }
+        let urls = folders.map(\.url)
+        sizeTask = Task {
+            for url in urls {
+                let size = await Task.detached(priority: .utility) { Self.totalSize(of: url) }.value
+                if Task.isCancelled { return }
+                folderSizes[url] = size
+            }
+        }
+    }
+
+    nonisolated private static func totalSize(of folder: URL) -> Int64 {
+        let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.fileSizeKey], options: [.skipsHiddenFiles])
+        var total: Int64 = 0
+        while let url = files?.nextObject() as? URL {
+            total += Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        }
+        return total
+    }
+
+    // MARK: - Folder tree
+
+    /// Only expanded folders are read, so the tree stays quick however deep the save folder is.
+    private func makeTreeRows() -> [FolderTreeRow] {
+        var rows: [FolderTreeRow] = []
+        func add(_ url: URL, depth: Int) {
+            let contents = Self.contents(of: url)
+            let isExpanded = depth == 0 || expanded.contains(url.normalizedComponents)
+            rows.append(FolderTreeRow(entry: FileEntry(url: url, isFolder: true, date: .distantPast, size: 0, contents: contents),
+                                      depth: depth, isExpanded: isExpanded))
+            guard isExpanded, contents.folders > 0 else { return }
+            for child in Self.subfolders(of: url) { add(child, depth: depth + 1) }
+        }
+        add(rootFolder, depth: 0)
+        return rows
+    }
+
+    private static func subfolders(of folder: URL) -> [URL] {
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isPackageKey]
+        let urls = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])) ?? []
+        return urls.filter {
+            let values = try? $0.resourceValues(forKeys: keys)
+            return values?.isDirectory == true && values?.isPackage != true
+        }
+        .map(\.standardizedFileURL)
+        .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+    }
+
+    func toggleExpanded(_ folder: URL) {
+        let key = folder.normalizedComponents
+        if expanded.remove(key) == nil { expanded.insert(key) }
+        treeRows = makeTreeRows()
+    }
+
+    /// Opens the branch that leads to the current folder.
+    private func expandToCurrent() {
+        expanded.formUnion(breadcrumb.map(\.normalizedComponents))
+    }
+
+    /// Keeps the open folder open when it, or a folder above it, is renamed or moved.
+    private func follow(from: URL, to: URL) {
+        guard currentFolder.isInside(from), to.isInside(rootFolder) else { return }
+        let rest = currentFolder.standardizedFileURL.pathComponents.dropFirst(from.standardizedFileURL.pathComponents.count)
+        currentFolder = rest.reduce(to) { $0.appending(path: $1, directoryHint: .isDirectory) }.standardizedFileURL
+        rememberFolder()
+        expandToCurrent()
+    }
+
+    /// Folders shown in the main area. The tree already lists them, so there they only appear as search results.
     var visibleFolders: [FileEntry] {
-        guard !searchText.isEmpty else { return folders }
-        return folders.filter { $0.name.localizedCaseInsensitiveContains(searchText) }
+        if viewMode == .tree && searchText.isEmpty { return [] }
+        var result = searchText.isEmpty ? folders : folders.filter { $0.name.localizedCaseInsensitiveContains(searchText) }
+        guard viewMode == .list else { return result }
+        switch sort {
+        case .newest: result.sort { $0.date > $1.date }
+        case .oldest: result.sort { $0.date < $1.date }
+        case .name: break
+        case .size: result.sort { folderSizes[$0.url, default: 0] > folderSizes[$1.url, default: 0] }
+        }
+        return result
     }
 
     var visibleFiles: [FileEntry] {
@@ -360,6 +527,7 @@ final class FileBrowser {
             }
             try FileManager.default.moveItem(at: url, to: destination)
             recordUndo([FileChange(from: url, to: destination)])
+            follow(from: url, to: destination)
             selection = [destination.standardizedFileURL]
         }
     }
@@ -419,6 +587,7 @@ final class FileBrowser {
                 let destination = uniqueURL(in: folder, base: splitFileName(url).base, ext: splitFileName(url).ext)
                 try FileManager.default.moveItem(at: url, to: destination)
                 changes.append(FileChange(from: url, to: destination))
+                follow(from: url, to: destination)
                 moved += 1
             }
             if moved > 0 {
@@ -455,8 +624,8 @@ final class FileBrowser {
             if copied > 0 && skipped == 0 {
                 Toast.show(L("นำเข้า \(copied) ไฟล์แล้ว", "Imported \(copied) file(s)"), symbol: "square.and.arrow.down.fill")
             } else if skipped > 0 {
-                Toast.show(L("นำเข้า \(copied) ไฟล์ • ข้าม \(skipped) รายการที่ไม่ใช่ภาพ/วิดีโอ",
-                             "Imported \(copied) • skipped \(skipped) item(s) that aren't images or videos"),
+                Toast.show(L("นำเข้า \(copied) ไฟล์  ข้าม \(skipped) รายการที่ไม่ใช่ภาพ/วิดีโอ",
+                             "Imported \(copied), skipped \(skipped) item(s) that aren't images or videos"),
                            symbol: "square.and.arrow.down", tint: .orange)
             }
         }
@@ -471,7 +640,7 @@ final class FileBrowser {
             let alert = NSAlert()
             alert.alertStyle = .warning
             alert.messageText = L("ย้าย \(urls.count) รายการไปถังขยะ?", "Move \(urls.count) item(s) to the Trash?")
-            let names = urls.prefix(5).map { "• " + $0.lastPathComponent }.joined(separator: "\n")
+            let names = urls.prefix(5).map { $0.lastPathComponent }.joined(separator: "\n")
                 + (urls.count > 5 ? "\n" + L("และอีก \(urls.count - 5) รายการ", "and \(urls.count - 5) more") : "")
             alert.informativeText = names + (folderCount > 0
                 ? "\n\n" + L("รวมไฟล์ทั้งหมดในโฟลเดอร์ \(folderCount) โฟลเดอร์", "Includes everything inside \(folderCount) folder(s).")
@@ -494,7 +663,7 @@ final class FileBrowser {
                 if let trashed { changes.append(FileChange(from: url, to: trashed as URL)) }
             }
             selection.subtract(urls)
-            Toast.show(L("ย้าย \(urls.count) รายการไปถังขยะแล้ว • ⌘Z เพื่อกู้คืน", "Moved \(urls.count) item(s) to the Trash • ⌘Z to restore"),
+            Toast.show(L("ย้าย \(urls.count) รายการไปถังขยะแล้ว  กด ⌘Z เพื่อกู้คืน", "Moved \(urls.count) item(s) to the Trash. Press ⌘Z to restore"),
                        symbol: "trash.fill", tint: .orange)
         }
     }
@@ -508,12 +677,8 @@ final class FileBrowser {
         var result: [(URL, Int)] = [(rootFolder, 0)]
         func walk(_ folder: URL, depth: Int) {
             guard depth < 4 else { return }
-            let children = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey, .isPackageKey],
-                                                                          options: [.skipsHiddenFiles])) ?? []
-            for child in children.sorted(by: { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }) {
-                let values = try? child.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
-                guard values?.isDirectory == true, values?.isPackage != true else { continue }
-                result.append((child.standardizedFileURL, depth + 1))
+            for child in Self.subfolders(of: folder) {
+                result.append((child, depth + 1))
                 walk(child, depth: depth + 1)
             }
         }
@@ -552,6 +717,7 @@ final class FileBrowser {
             for change in step.changes.reversed() where FileManager.default.fileExists(atPath: change.to.path(percentEncoded: false)) {
                 guard !FileManager.default.fileExists(atPath: change.from.path(percentEncoded: false)) else { continue }
                 try FileManager.default.moveItem(at: change.to, to: change.from)
+                follow(from: change.to, to: change.from)
             }
             if let created = step.createdFolder,
                (try? FileManager.default.contentsOfDirectory(atPath: created.path(percentEncoded: false)))?.filter({ $0 != ".DS_Store" }).isEmpty == true {

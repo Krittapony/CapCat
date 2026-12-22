@@ -119,12 +119,12 @@ enum RecordingHUD {
     private static var hud: NSPanel?
     private static var border: NSPanel?
 
-    /// `stopCombo` is the shortcut that started the recording; pressing it again stops.
-    static func show(on screen: NSScreen, area: CGRect?, stopCombo: KeyCombo?) {
+    /// `stopAction` is the action that started the recording; its shortcut pressed again stops.
+    static func show(on screen: NSScreen, area: CGRect?, stopAction: HotKeyAction) {
         hide()
 
         let panel = makeFloatingPanel(interactive: true)
-        let hosting = FirstMouseHostingView(rootView: RecordingHUDView(recorder: AppModel.shared.recorder, stopCombo: stopCombo) {
+        let hosting = FirstMouseHostingView(rootView: RecordingHUDView(recorder: AppModel.shared.recorder, stopAction: stopAction) {
             Task { await AppModel.shared.stopRecording() }
         })
         let size = hosting.fittingSize
@@ -162,25 +162,54 @@ enum RecordingHUD {
 
 private struct RecordingHUDView: View {
     let recorder: ScreenRecorder
-    let stopCombo: KeyCombo?
+    let stopAction: HotKeyAction
     let onStop: () -> Void
 
     @State private var pulse = false
 
     var body: some View {
         HStack(spacing: 12) {
+            // Dot stops blinking and turns orange while paused.
             Circle()
-                .fill(.red)
+                .fill(recorder.isPaused ? Brand.primary : .red)
                 .frame(width: 10, height: 10)
-                .opacity(pulse ? 0.3 : 1)
+                .opacity(pulse && !recorder.isPaused ? 0.3 : 1)
                 .animation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true), value: pulse)
                 .onAppear { pulse = true }
 
+            // The panel is sized once when shown, so a hidden copy of the longest label reserves its width.
+            ZStack(alignment: .leading) {
+            Text(L("พัก 00:00", "Paused 00:00"))
+                .font(.system(.body, design: .monospaced).weight(.semibold))
+                .fixedSize()
+                .hidden()
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                Text(elapsed(at: context.date))
+                Text(recorder.isPaused ? L("พัก \(recorder.elapsedText(at: context.date))", "Paused \(recorder.elapsedText(at: context.date))")
+                                       : recorder.elapsedText(at: context.date))
                     .font(.system(.body, design: .monospaced).weight(.semibold))
+                    .foregroundStyle(recorder.isPaused ? AnyShapeStyle(Brand.primary) : AnyShapeStyle(.primary))
                     .contentTransition(.numericText())
+                    .fixedSize()
             }
+            }
+
+            Button {
+                Task { await recorder.togglePause() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: recorder.isPaused ? "play.fill" : "pause.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .frame(width: 14)
+                    ActionShortcut(action: .pauseRecording, size: 9)
+                }
+                    .foregroundStyle(Brand.primary)
+                    .padding(.horizontal, 10)
+                    .frame(height: 28)
+                    .background(Brand.primary.opacity(0.12), in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .help(recorder.isPaused ? L("อัดต่อ", "Resume") : L("พักอัด", "Pause"))
 
             // Solid colors (not glass) so the HUD stays clearly visible over any content.
             Button(action: onStop) {
@@ -189,7 +218,7 @@ private struct RecordingHUDView: View {
                     Text(L("หยุด", "Stop"))
                         .lineLimit(1)
                         .fixedSize()
-                    KeyCaps(combo: stopCombo, style: .onAccent)
+                    ActionShortcut(action: stopAction, style: .onAccent)
                 }
                 .fixedSize()
                 .font(.system(size: 13, weight: .semibold))
@@ -209,11 +238,6 @@ private struct RecordingHUDView: View {
         .padding(14)
     }
 
-    private func elapsed(at date: Date) -> String {
-        guard let start = recorder.startDate else { return "00:00" }
-        let seconds = max(0, Int(date.timeIntervalSince(start)))
-        return String(format: "%02d:%02d", seconds / 60, seconds % 60)
-    }
 }
 
 // MARK: - Step recorder HUD
@@ -296,9 +320,7 @@ private struct StepRecorderHUDView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "stop.fill")
                     Text(L("จบ", "Done"))
-                    if let combo = settings.hotKeys[.stepRecorder] {
-                        KeyCaps(combo: combo, style: .onAccent, size: 9)
-                    }
+                    ActionShortcut(action: .stepRecorder, style: .onAccent, size: 9)
                 }
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(.white)

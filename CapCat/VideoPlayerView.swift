@@ -103,6 +103,8 @@ final class VideoPlayerController {
     private(set) var duration: Double = 0
     private(set) var fileSize: Int64 = 0
     private(set) var isExporting = false
+    /// Text for the busy overlay (e.g. "Making GIF… 40%"); nil = the default "Saving…".
+    private(set) var progressText: String?
     /// The QuickTime-style trim bar is showing.
     private(set) var isTrimming = false
     var isBusy: Bool { isTrimming || isExporting }
@@ -121,7 +123,7 @@ final class VideoPlayerController {
     var infoText: String {
         let seconds = Int(duration.rounded())
         let size = ByteCountFormatter.string(fromByteCount: fileSize, countStyle: .file)
-        return String(format: "%d:%02d", seconds / 60, seconds % 60) + "  •  " + size
+        return String(format: "%d:%02d", seconds / 60, seconds % 60) + "  (" + size + ")"
     }
 
     private func loadInfo() async {
@@ -153,7 +155,7 @@ final class VideoPlayerController {
     /// Shows the QuickTime-style trim bar, then exports the kept range to a new file.
     func trim() async {
         guard let playerView, playerView.canBeginTrimming else {
-            Toast.show(L("วิดีโอยังโหลดไม่เสร็จ ลองใหม่อีกครั้ง", "The video is still loading — try again"),
+            Toast.show(L("วิดีโอยังโหลดไม่เสร็จ ลองใหม่อีกครั้ง", "The video is still loading. Try again"),
                        symbol: "hourglass", tint: .orange)
             return
         }
@@ -204,6 +206,51 @@ final class VideoPlayerController {
         } catch {
             Toast.show(L("จับภาพเฟรมไม่สำเร็จ", "Couldn't grab the frame"), symbol: "exclamationmark.triangle.fill", tint: .red)
         }
+    }
+
+    /// Exports a GIF or resized MP4 next to the video (or into the save folder for an unsaved
+    /// draft), then copies the new file so it can be pasted straight into Jira / Teams.
+    func export(_ option: VideoExportOption) async {
+        guard !isBusy else { return }
+        player.pause()
+        isExporting = true
+        progressText = option.isGIF ? L("กำลังทำ GIF…", "Making GIF…") : L("กำลังทำ MP4…", "Making MP4…")
+        defer {
+            isExporting = false
+            progressText = nil
+        }
+        let output = exportURL(for: option)
+        do {
+            try await VideoExporter.export(url, as: option, to: output) { [weak self] fraction in
+                Task { @MainActor in
+                    guard let self, self.isExporting else { return }
+                    self.progressText = L("กำลังทำ GIF… \(Int(fraction * 100))%", "Making GIF… \(Int(fraction * 100))%")
+                }
+            }
+            AppModel.shared.registerSavedFile(output)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.writeObjects([output as NSURL])
+            let size = ByteCountFormatter.string(fromByteCount: Int64((try? output.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0),
+                                                 countStyle: .file)
+            Toast.show(L("Export \(option.fileExtension.uppercased()) แล้ว (\(size)) คัดลอกไว้แล้ว วางได้เลย",
+                         "Exported \(option.fileExtension.uppercased()) (\(size)). Copied, ready to paste"),
+                       symbol: "square.and.arrow.up.fill")
+        } catch {
+            try? FileManager.default.removeItem(at: output)
+            Toast.show(L("Export ไม่สำเร็จ", "Export failed"), symbol: "exclamationmark.triangle.fill", tint: .red)
+        }
+    }
+
+    private func exportURL(for option: VideoExportOption) -> URL {
+        let folder = isSaved ? url.deletingLastPathComponent() : AppModel.shared.rootFolder
+        let base = "\(name) (\(option.fileTag))"
+        var candidate = folder.appending(path: "\(base).\(option.fileExtension)")
+        var counter = 2
+        while FileManager.default.fileExists(atPath: candidate.path(percentEncoded: false)) {
+            candidate = folder.appending(path: "\(base) \(counter).\(option.fileExtension)")
+            counter += 1
+        }
+        return candidate
     }
 
     func copyFile() {
@@ -277,6 +324,24 @@ struct VideoPlayerScreen: View {
                 }
                 .disabled(controller.isBusy)
 
+                Menu {
+                    Section("GIF") {
+                        ForEach(VideoExportOption.gifOptions) { option in
+                            Button(option.title) { Task { await controller.export(option) } }
+                        }
+                    }
+                    Section("MP4") {
+                        ForEach(VideoExportOption.mp4Options) { option in
+                            Button(option.title) { Task { await controller.export(option) } }
+                        }
+                    }
+                } label: {
+                    Label(L("Export", "Export"), systemImage: "square.and.arrow.up")
+                }
+                .fixedSize()
+                .help(L("แปลงเป็น GIF หรือ MP4 ขนาดเล็กลง สำหรับแนบ Jira / Teams", "Convert to GIF or a smaller MP4 for Jira / Teams"))
+                .disabled(controller.isBusy)
+
                 Button { Task { await controller.trim() } } label: {
                     ShortcutLabel(title: L("ตัด", "Trim"), systemImage: "scissors", keys: ["⌘", "T"])
                 }
@@ -306,8 +371,8 @@ struct VideoPlayerScreen: View {
             PlayerViewRepresentable(controller: controller)
                 .overlay(alignment: .top) {
                     if controller.isTrimming {
-                        Label(L("ลากขอบเหลืองที่แถบด้านล่างเพื่อเลือกช่วง แล้วกด Trim • Cancel เพื่อยกเลิก",
-                                "Drag the yellow handles below to choose the range, then click Trim • Cancel to stop"),
+                        Label(L("ลากขอบเหลืองที่แถบด้านล่างเพื่อเลือกช่วง แล้วกด Trim หรือ Cancel เพื่อยกเลิก",
+                                "Drag the yellow handles below to choose the range, then click Trim, or Cancel to stop"),
                               systemImage: "scissors")
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(.white)
@@ -320,7 +385,7 @@ struct VideoPlayerScreen: View {
                 }
                 .overlay {
                     if controller.isExporting {
-                        ProgressView(L("กำลังบันทึก…", "Saving…"))
+                        ProgressView(controller.progressText ?? L("กำลังบันทึก…", "Saving…"))
                             .padding(20)
                             .glassEffect(in: .rect(cornerRadius: 16))
                     }

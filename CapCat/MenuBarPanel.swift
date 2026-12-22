@@ -106,14 +106,28 @@ struct MenuBarPanel: View {
     private var recordingBanner: some View {
         HStack(spacing: 10) {
             Circle()
-                .fill(Brand.recording)
+                .fill(model.recorder.isPaused ? Brand.primary : Brand.recording)
                 .frame(width: 9, height: 9)
-                .symbolEffect(.pulse)
+                .symbolEffect(.pulse, isActive: !model.recorder.isPaused)
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                Text(L("กำลังอัด  \(elapsed(at: context.date))", "Recording  \(elapsed(at: context.date))"))
+                Text(model.recorder.isPaused
+                     ? L("พักอยู่  \(elapsed(at: context.date))", "Paused  \(elapsed(at: context.date))")
+                     : L("กำลังอัด  \(elapsed(at: context.date))", "Recording  \(elapsed(at: context.date))"))
                     .font(.system(size: 13, weight: .semibold).monospacedDigit())
             }
             Spacer()
+            Button {
+                Task { await model.recorder.togglePause() }
+            } label: {
+                Image(systemName: model.recorder.isPaused ? "play.fill" : "pause.fill")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Brand.primary)
+                    .frame(width: 30, height: 24)
+                    .background(Brand.primary.opacity(0.14), in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(PressableStyle())
+            .help(model.recorder.isPaused ? L("อัดต่อ", "Resume") : L("พักอัด", "Pause"))
             Button {
                 dismiss()
                 Task { await model.stopRecording() }
@@ -297,9 +311,7 @@ struct MenuBarPanel: View {
     }
 
     private func elapsed(at date: Date) -> String {
-        guard let start = model.recorder.startDate else { return "00:00" }
-        let seconds = max(0, Int(date.timeIntervalSince(start)))
-        return String(format: "%02d:%02d", seconds / 60, seconds % 60)
+        model.recorder.elapsedText(at: date)
     }
 }
 

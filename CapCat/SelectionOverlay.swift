@@ -29,7 +29,7 @@ enum SelectionPurpose {
         case .text: L("ลากคลุมข้อความที่ต้องการคัดลอก", "Drag over the text to copy")
         }
         let click = windowSelection ? L("คลิก = เลือกหน้าต่าง", "Click = window") : L("คลิก = ทั้งจอ", "Click = full screen")
-        return L("\(action)  •  \(click)  •  ↩ ทั้งจอ  •  Esc ยกเลิก", "\(action)  •  \(click)  •  ↩ full screen  •  Esc cancel")
+        return L("\(action)     \(click)     ↩ ทั้งจอ     Esc ยกเลิก", "\(action),  \(click),  ↩ full screen,  Esc cancel")
     }
 }
 
@@ -288,7 +288,7 @@ private struct SelectionOverlayView: View {
                 sizeLabel("\(Int(rect.width * pixelScale)) × \(Int(rect.height * pixelScale))")
                     .position(x: rect.midX, y: max(rect.minY - 16, 14))
             } else if let window = hoveredWindow {
-                sizeLabel("\(window.appName)  •  \(Int(window.rect.width * pixelScale)) × \(Int(window.rect.height * pixelScale))",
+                sizeLabel("\(window.appName)  (\(Int(window.rect.width * pixelScale)) × \(Int(window.rect.height * pixelScale)))",
                           symbol: "macwindow")
                     .position(x: window.rect.midX, y: window.rect.minY > 30 ? window.rect.minY - 16 : window.rect.minY + 20)
             }

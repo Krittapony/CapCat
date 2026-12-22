@@ -69,7 +69,7 @@ struct SystemStatusView: View {
                 parts.append(L("\(cycles) รอบ", "\(cycles) cycles"))
             }
         }
-        return parts.joined(separator: " • ")
+        return parts.joined(separator: ",  ")
     }
 
     private func batterySymbol(_ battery: SystemMonitor.Battery) -> String {
@@ -108,7 +108,7 @@ struct SystemStatusView: View {
                 meter(disk.usedFraction, tint: tint)
             }
             if freeFraction < 0.1 {
-                Label(L("พื้นที่ใกล้เต็ม วิดีโออาจบันทึกไม่ได้", "Almost full — videos may fail to save"),
+                Label(L("พื้นที่ใกล้เต็ม วิดีโออาจบันทึกไม่ได้", "Almost full. Videos may fail to save"),
                       systemImage: "exclamationmark.triangle.fill")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.red)

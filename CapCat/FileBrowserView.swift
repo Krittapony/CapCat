@@ -25,51 +25,13 @@ struct FileBrowserView: View {
 
             Divider().opacity(0.4)
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    if browser.visibleFolders.isEmpty && browser.visibleFiles.isEmpty {
-                        emptyState
-                    }
-                    if !browser.visibleFolders.isEmpty {
-                        section(L("โฟลเดอร์", "Folders"), count: browser.visibleFolders.count) {
-                            LazyVGrid(columns: folderColumns, spacing: 14) {
-                                ForEach(browser.visibleFolders) { FolderCard(entry: $0) }
-                            }
-                        }
-                    }
-                    if !browser.visibleFiles.isEmpty {
-                        section(L("ไฟล์", "Files"), count: browser.visibleFiles.count) {
-                            LazyVGrid(columns: fileColumns, spacing: 18) {
-                                ForEach(browser.visibleFiles) { FileCard(entry: $0) }
-                            }
-                        }
-                    }
+            HStack(spacing: 0) {
+                if browser.viewMode == .tree {
+                    FolderTree()
+                        .frame(width: 210)
+                    Divider().opacity(0.4)
                 }
-                .padding(24)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                // Dragging a selected card carries every selected item — into CapCat folders
-                // and out to Finder, OneDrive, Slack, etc.
-                .dragContainer(for: URL.self, itemID: \.self) { urls in urls }
-                .dragContainerSelection(browser.selectedURLs)
-                .dragPreviewsFormation(.stack)
-                .animation(.snappy, value: browser.visibleFiles.map(\.id))
-                .animation(.snappy, value: browser.visibleFolders.map(\.id))
-            }
-            .contentShape(Rectangle())
-            .onTapGesture { browser.selection.removeAll() }
-            // Drop files from Finder (copied in) or cards from the library (moved).
-            .dropDestination(for: URL.self) { urls, _ in
-                browser.drop(urls, into: browser.currentFolder)
-                return true
-            } isTargeted: { isDropTargeted = $0 }
-            .overlay {
-                if isDropTargeted {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(Brand.secondary, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
-                        .background(Brand.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .padding(10)
-                        .allowsHitTesting(false)
-                }
+                content
             }
 
             bottomBar
@@ -118,6 +80,61 @@ struct FileBrowserView: View {
         }
     }
 
+    // MARK: - Content
+
+    private var content: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                if browser.visibleFolders.isEmpty && browser.visibleFiles.isEmpty {
+                    emptyState
+                }
+                if !browser.visibleFolders.isEmpty {
+                    section(L("โฟลเดอร์", "Folders"), count: browser.visibleFolders.count) {
+                        if browser.viewMode == .list {
+                            FolderList()
+                        } else {
+                            LazyVGrid(columns: folderColumns, spacing: 14) {
+                                ForEach(browser.visibleFolders) { FolderCard(entry: $0) }
+                            }
+                        }
+                    }
+                }
+                if !browser.visibleFiles.isEmpty {
+                    section(L("ไฟล์", "Files"), count: browser.visibleFiles.count) {
+                        LazyVGrid(columns: fileColumns, spacing: 18) {
+                            ForEach(browser.visibleFiles) { FileCard(entry: $0) }
+                        }
+                    }
+                }
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // Dragging a selected card carries every selected item — into CapCat folders
+            // and out to Finder, OneDrive, Slack, etc.
+            .dragContainer(for: URL.self, itemID: \.self) { urls in urls }
+            .dragContainerSelection(browser.selectedURLs)
+            .dragPreviewsFormation(.stack)
+            .animation(.snappy, value: browser.visibleFiles.map(\.id))
+            .animation(.snappy, value: browser.visibleFolders.map(\.id))
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { browser.selection.removeAll() }
+        // Drop files from Finder (copied in) or cards from the library (moved).
+        .dropDestination(for: URL.self) { urls, _ in
+            browser.drop(urls, into: browser.currentFolder)
+            return true
+        } isTargeted: { isDropTargeted = $0 }
+        .overlay {
+            if isDropTargeted {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(Brand.secondary, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+                    .background(Brand.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .padding(10)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
     // MARK: - Header
 
     /// Two rows: where you are (◀ ▶ + folder name + path) and what you can do (filter, sort, actions).
@@ -138,7 +155,7 @@ struct FileBrowserView: View {
                         Image(systemName: browser.isAtRoot ? "tray.full.fill" : "folder.fill")
                             .font(.system(size: 18))
                             .foregroundStyle(Brand.gradient)
-                        Text(browser.isAtRoot ? L("คลังไฟล์", "Library") : browser.currentFolder.lastPathComponent)
+                        Text(browser.currentFolder.lastPathComponent)
                             .font(.system(size: 20, weight: .bold, design: .rounded))
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -149,6 +166,19 @@ struct FileBrowserView: View {
                 }
 
                 Spacer(minLength: 12)
+
+                Picker(L("มุมมอง", "View"), selection: $browser.viewMode) {
+                    ForEach(FolderViewMode.allCases) { mode in
+                        Image(systemName: mode.symbol)
+                            .accessibilityLabel(mode.title)
+                            .help(mode.title)
+                            .tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .help(L("เลือกมุมมอง: การ์ด รายการ หรือโครงสร้างโฟลเดอร์", "Choose a view: grid, list or folder tree"))
 
                 searchField
             }
@@ -171,6 +201,16 @@ struct FileBrowserView: View {
                 .help(L("เรียงตาม", "Sort by"))
 
                 Spacer()
+
+                if StepLog.folderHasSteps(browser.currentFolder) {
+                    Button {
+                        StepExportWindow.show(for: browser.currentFolder)
+                    } label: {
+                        Label(L("Export ขั้นตอน", "Export Steps"), systemImage: "doc.richtext")
+                    }
+                    .buttonStyle(.bordered)
+                    .help(L("ทำรายงาน Word / Excel / PDF จากภาพขั้นตอนในโฟลเดอร์นี้", "Make a Word / Excel / PDF report from the steps in this folder"))
+                }
 
                 Button(action: importFromFinder) {
                     Label(L("นำเข้า", "Import"), systemImage: "square.and.arrow.down")
@@ -208,12 +248,12 @@ struct FileBrowserView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .frame(width: 240)
+        .frame(minWidth: 130, maxWidth: 240)
         .background(Color.primary.opacity(0.06), in: Capsule())
         .overlay(Capsule().strokeBorder(searchFocused ? Brand.primary.opacity(0.6) : .clear, lineWidth: 1.5))
     }
 
-    /// Library › Sprint 4 › BUG-123 — every level is clickable and accepts drops.
+    /// Save folder › Sprint 4 › BUG-123 — every level is clickable and accepts drops.
     private var pathBar: some View {
         let trail = browser.breadcrumb
         return HStack(spacing: 4) {
@@ -223,7 +263,7 @@ struct FileBrowserView: View {
                         .font(.system(size: 8, weight: .bold))
                         .foregroundStyle(.tertiary)
                 }
-                let title = index == 0 ? L("คลังไฟล์", "Library") : url.lastPathComponent
+                let title = index == 0 ? browser.rootName : url.lastPathComponent
                 let isCurrent = index == trail.count - 1
                 Button(title) { browser.open(url) }
                     .buttonStyle(.plain)
@@ -247,14 +287,18 @@ struct FileBrowserView: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: 12) {
-            Image(systemName: browser.searchText.isEmpty ? "tray" : "magnifyingglass")
+        let isSearching = !browser.searchText.isEmpty
+        let isEmpty = browser.folders.isEmpty && browser.files.isEmpty
+        return VStack(spacing: 12) {
+            Image(systemName: isSearching ? "magnifyingglass" : "tray")
                 .font(.system(size: 30, weight: .light))
                 .foregroundStyle(Brand.gradient)
-            Text(browser.searchText.isEmpty ? L("โฟลเดอร์นี้ยังว่าง", "This folder is empty")
-                                            : L("ไม่พบไฟล์ที่ค้นหา", "No matching files"))
+            Text(isSearching ? L("ไม่พบไฟล์ที่ค้นหา", "No matching files")
+                 : isEmpty ? L("โฟลเดอร์นี้ยังว่าง", "This folder is empty")
+                 : browser.files.isEmpty ? L("ไม่มีไฟล์ในโฟลเดอร์นี้ เลือกโฟลเดอร์ย่อยทางซ้าย", "No files here. Pick a subfolder on the left")
+                 : L("ไม่มีไฟล์ประเภทนี้", "No files of this type"))
                 .font(.headline)
-            if browser.searchText.isEmpty {
+            if !isSearching && isEmpty {
                 Text(L("ลากไฟล์จาก Finder มาวางที่นี่ได้", "Drop files from Finder here"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -274,12 +318,12 @@ struct FileBrowserView: View {
         let selected = browser.selectedURLs
         return HStack(spacing: 10) {
             if selected.isEmpty {
-                Text(L("\(browser.folders.count) โฟลเดอร์ • \(browser.files.count) ไฟล์",
-                       "\(browser.folders.count) folders • \(browser.files.count) files"))
+                Text(L("\(browser.folders.count) โฟลเดอร์  \(browser.files.count) ไฟล์",
+                       "\(browser.folders.count) folders, \(browser.files.count) files"))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text(L("คลิกเพื่อเลือก • ⌘/⇧ เลือกหลายไฟล์ • ดับเบิลคลิกเพื่อเปิด",
-                       "Click to select • ⌘/⇧ for multiple • Double-click to open"))
+                Text(L("คลิกเพื่อเลือก   ⌘/⇧ เลือกหลายไฟล์   ดับเบิลคลิกเพื่อเปิด",
+                       "Click to select, ⌘/⇧ for multiple, double-click to open"))
                     .foregroundStyle(.tertiary)
             } else {
                 Text(L("เลือก \(selected.count) รายการ", "\(selected.count) selected"))
@@ -423,7 +467,7 @@ private struct FolderCard: View {
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(entry.itemCount == 0 ? L("ว่าง", "Empty") : L("\(entry.itemCount) รายการ", "\(entry.itemCount) items"))
+                Text(entry.contents.text)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -442,17 +486,234 @@ private struct FolderCard: View {
                               lineWidth: isSelected || isTargeted ? 1.5 : 1)
         }
         .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .onTapGesture(count: 2) { browser.open(entry.url) }
-        .simultaneousGesture(TapGesture().onEnded { browser.click(entry.url) })
-        .onHover { hovering in withAnimation(.snappy(duration: 0.12)) { isHovering = hovering } }
-        .draggable(containerItemID: entry.url)
-        .dropDestination(for: URL.self) { urls, _ in
-            browser.drop(urls, into: entry.url)
-            return true
-        } isTargeted: { targeted in
-            withAnimation(.snappy(duration: 0.12)) { isTargeted = targeted }
+        .folderBehavior(entry, isHovering: $isHovering, isTargeted: $isTargeted)
+    }
+}
+
+private extension View {
+    /// Click, open, drag, drop and menu: the same for a folder in the grid and in the list.
+    func folderBehavior(_ entry: FileEntry, isHovering: Binding<Bool>, isTargeted: Binding<Bool>) -> some View {
+        let browser = FileBrowser.shared
+        return onTapGesture(count: 2) { browser.open(entry.url) }
+            .simultaneousGesture(TapGesture().onEnded { browser.click(entry.url) })
+            .onHover { hovering in withAnimation(.snappy(duration: 0.12)) { isHovering.wrappedValue = hovering } }
+            .draggable(containerItemID: entry.url)
+            .dropDestination(for: URL.self) { urls, _ in
+                browser.drop(urls, into: entry.url)
+                return true
+            } isTargeted: { targeted in
+                withAnimation(.snappy(duration: 0.12)) { isTargeted.wrappedValue = targeted }
+            }
+            .contextMenu { FileContextMenu(entry: entry) }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(browser.selection.contains(entry.url) ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { browser.open(entry.url) }
+    }
+}
+
+// MARK: - Folder list
+
+/// Folders as rows with sortable columns.
+private struct FolderList: View {
+    private var browser: FileBrowser { .shared }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                column(L("ชื่อ", "Name"), sorted: browser.sort == .name ? "chevron.up" : nil) { browser.sort = .name }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(L("ข้างใน", "Contents"))
+                    .frame(width: FolderListRow.contentsWidth, alignment: .leading)
+                column(L("ขนาด", "Size"), sorted: browser.sort == .size ? "chevron.down" : nil) { browser.sort = .size }
+                    .frame(width: FolderListRow.sizeWidth, alignment: .trailing)
+                column(L("วันที่สร้าง", "Created"),
+                       sorted: browser.sort == .newest ? "chevron.down" : browser.sort == .oldest ? "chevron.up" : nil) {
+                    browser.sort = browser.sort == .newest ? .oldest : .newest
+                }
+                .frame(width: FolderListRow.dateWidth, alignment: .leading)
+            }
+            .font(.system(size: 11.5, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 12)
+            .frame(height: 30)
+
+            LazyVStack(spacing: 0) {
+                ForEach(browser.visibleFolders) { entry in
+                    Divider().opacity(0.5)
+                    FolderListRow(entry: entry)
+                }
+            }
         }
-        .contextMenu { FileContextMenu(entry: entry) }
+        .background(Color.primary.opacity(0.03))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08))
+        }
+    }
+
+    private func column(_ title: String, sorted symbol: String?, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Text(title)
+                if let symbol { Image(systemName: symbol).font(.system(size: 8, weight: .bold)) }
+            }
+            .foregroundStyle(symbol == nil ? .secondary : .primary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(L("เรียงตาม\(title)", "Sort by \(title.lowercased())"))
+        .accessibilityAddTraits(symbol == nil ? [] : .isSelected)
+    }
+}
+
+private struct FolderListRow: View {
+    static let contentsWidth: CGFloat = 130
+    static let sizeWidth: CGFloat = 66
+    static let dateWidth: CGFloat = 96
+
+    let entry: FileEntry
+
+    @State private var isHovering = false
+    @State private var isTargeted = false
+    private var browser: FileBrowser { .shared }
+    private var isHighlighted: Bool { isTargeted || browser.selection.contains(entry.url) }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 10) {
+                Group {
+                    if let cover = entry.contents.cover, !isTargeted {
+                        ThumbnailView(url: cover)
+                    } else {
+                        Image(systemName: isTargeted ? "folder.fill.badge.plus" : "folder.fill")
+                            .font(.system(size: 20))
+                            .foregroundStyle(Brand.gradient)
+                    }
+                }
+                .frame(width: 44, height: 30)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                Text(entry.name)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Text(entry.contents.text)
+                .frame(width: Self.contentsWidth, alignment: .leading)
+                .help(entry.contents.text)
+            Text(browser.folderSizes[entry.url].map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "…")
+                .monospacedDigit()
+                .frame(width: Self.sizeWidth, alignment: .trailing)
+            Text(entry.date.formatted(.relative(presentation: .named)))
+                .frame(width: Self.dateWidth, alignment: .leading)
+                .help(entry.date.formatted(date: .long, time: .shortened))
+        }
+        .font(.system(size: 12))
+        .lineLimit(1)
+        .padding(.horizontal, 12)
+        .frame(height: 42)
+        .help(entry.name)
+        .background(isHighlighted ? Brand.secondary.opacity(0.22) : Color.primary.opacity(isHovering ? 0.05 : 0))
+        .contentShape(Rectangle())
+        .folderBehavior(entry, isHovering: $isHovering, isTargeted: $isTargeted)
+    }
+}
+
+// MARK: - Folder tree
+
+/// Every folder in the save folder, always in view. Click to open; drop files on a row to move them.
+private struct FolderTree: View {
+    private var browser: FileBrowser { .shared }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 2) {
+                ForEach(browser.treeRows) { FolderTreeRowView(row: $0) }
+            }
+            .padding(8)
+        }
+        .background(Color.primary.opacity(0.025))
+        .accessibilityLabel(L("โครงสร้างโฟลเดอร์", "Folder tree"))
+    }
+}
+
+private struct FolderTreeRowView: View {
+    let row: FolderTreeRow
+
+    @State private var isHovering = false
+    @State private var isTargeted = false
+    private var browser: FileBrowser { .shared }
+    private var url: URL { row.entry.url }
+    private var isRoot: Bool { row.depth == 0 }
+    private var isCurrent: Bool { url.isSameLocation(as: browser.currentFolder) }
+    private var mediaCount: Int { row.entry.contents.images + row.entry.contents.videos }
+
+    var body: some View {
+        HStack(spacing: 2) {
+            // The root always stays open, so it needs no arrow.
+            if !isRoot {
+                Button { browser.toggleExpanded(url) } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(row.isExpanded ? 90 : 0))
+                        .frame(width: 18, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(row.isExpanded ? L("พับ \(row.entry.name)", "Collapse \(row.entry.name)")
+                                                   : L("กาง \(row.entry.name)", "Expand \(row.entry.name)"))
+                .opacity(row.entry.contents.folders > 0 ? 1 : 0)
+                .disabled(row.entry.contents.folders == 0)
+                .accessibilityHidden(row.entry.contents.folders == 0)
+            }
+
+            Button { browser.open(url) } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: isTargeted ? "folder.fill.badge.plus" : isRoot ? "tray.full.fill" : "folder.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Brand.gradient)
+                        .frame(width: 18)
+                    Text(row.entry.name)
+                        .font(.system(size: 12.5, weight: isCurrent ? .semibold : .medium))
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    if mediaCount > 0 {
+                        Text("\(mediaCount)")
+                            .font(.system(size: 11).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(height: 28)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(isCurrent ? .isSelected : [])
+        }
+        // Deep levels stop indenting so names stay readable.
+        .padding(.leading, isRoot ? 6 : CGFloat(min(row.depth - 1, 5)) * 12)
+        .padding(.trailing, 8)
+        .background {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(isCurrent || isTargeted ? Brand.secondary.opacity(0.24) : Color.primary.opacity(isHovering ? 0.06 : 0))
+        }
+        .help("\(row.entry.name)\n\(row.entry.contents.text)")
+        .onHover { isHovering = $0 }
+        .dropDestination(for: URL.self) { urls, _ in
+            browser.drop(urls, into: url)
+            return true
+        } isTargeted: { isTargeted = $0 }
+        .contextMenu {
+            Button(L("แสดงใน Finder", "Show in Finder"), systemImage: "magnifyingglass") { browser.reveal([url]) }
+            // The save folder itself can't be renamed, moved or deleted from here.
+            if !isRoot {
+                Button(L("เปลี่ยนชื่อ…", "Rename…"), systemImage: "pencil") { browser.requestRename([url]) }
+                MoveMenu(urls: [url])
+                Divider()
+                Button(L("ย้ายไปถังขยะ", "Move to Trash"), systemImage: "trash", role: .destructive) { browser.trash([url]) }
+            }
+        }
     }
 }
 
@@ -500,7 +761,7 @@ private struct FileCard: View {
                     .foregroundStyle(isSelected ? Brand.secondary : .primary)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text(entry.date.formatted(.relative(presentation: .named)) + "  •  "
+                Text(entry.date.formatted(.relative(presentation: .named)) + ",  "
                      + ByteCountFormatter.string(fromByteCount: entry.size, countStyle: .file))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -533,6 +794,13 @@ private struct FileContextMenu: View {
         if !entry.isFolder {
             Button("Copy", systemImage: "doc.on.doc") { AppModel.shared.copyFiles(targets.filter { !$0.hasDirectoryPath }) }
         }
+        let images = targets.filter { ["png", "jpg", "jpeg", "heic", "tiff", "tif"].contains($0.pathExtension.lowercased()) }
+        if !images.isEmpty {
+            Button(L("Export \(images.count) ภาพ → Word / Excel / PDF / ภาพยาว…", "Export \(images.count) Images → Word / Excel / PDF / Long Image…"),
+                   systemImage: "doc.richtext") {
+                StepExportWindow.show(for: browser.currentFolder, images: images)
+            }
+        }
         Button(targets.count > 1 ? L("เปลี่ยนชื่อ \(targets.count) รายการ…", "Rename \(targets.count) Items…")
                                  : L("เปลี่ยนชื่อ…", "Rename…"), systemImage: "pencil") {
             browser.requestRename(targets)
@@ -560,7 +828,7 @@ private struct MoveMenu: View {
                     browser.move(urls, to: folder.url)
                 } label: {
                     Text(String(repeating: "    ", count: folder.depth)
-                         + (folder.depth == 0 ? L("คลังไฟล์ (หลัก)", "Library (root)") : folder.url.lastPathComponent))
+                         + folder.url.lastPathComponent)
                 }
                 .disabled(folder.url == browser.currentFolder || urls.contains(folder.url))
             }

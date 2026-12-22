@@ -87,9 +87,8 @@ struct KeyCaps: View {
                 }
             }
         } else {
-            Text("—")
-                .font(.caption)
-                .foregroundStyle(.tertiary)
+            // No shortcut: show nothing.
+            EmptyView()
         }
     }
 }
@@ -124,7 +123,7 @@ struct ActionShortcut: View {
                         .strokeBorder(style: StrokeStyle(lineWidth: 0.8, dash: [3, 2]))
                         .foregroundStyle(style == .onAccent ? AnyShapeStyle(.white.opacity(0.6)) : AnyShapeStyle(Brand.primary.opacity(0.6)))
                 }
-                .help(L("ยังไม่มีปุ่มลัดที่ใช้ได้ — ตั้งได้ที่ Settings › ปุ่มลัด", "No working shortcut — set one in Settings › Shortcuts"))
+                .help(L("ยังไม่มีปุ่มลัดที่ใช้ได้ ตั้งได้ที่ Settings › ปุ่มลัด", "No working shortcut. Set one in Settings › Shortcuts"))
         }
     }
 }

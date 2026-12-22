@@ -231,7 +231,7 @@ final class WindowCloseHandler {
 
 extension URL {
     /// Path components after resolving "." and "..", ignoring any trailing slash.
-    private var normalizedComponents: [String] {
+    var normalizedComponents: [String] {
         standardizedFileURL.pathComponents
     }
 

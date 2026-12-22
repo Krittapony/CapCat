@@ -336,9 +336,7 @@ private struct RecordingPill: View {
     }
 
     private func elapsed(at date: Date) -> String {
-        guard let start = model.recorder.startDate else { return "00:00" }
-        let seconds = max(0, Int(date.timeIntervalSince(start)))
-        return String(format: "%02d:%02d", seconds / 60, seconds % 60)
+        model.recorder.elapsedText(at: date)
     }
 }
 

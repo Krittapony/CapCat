@@ -74,7 +74,7 @@ final class StepRecorder {
         }
         StepRecorderHUD.show(on: NSScreen.underMouse)
         previousApp?.activate()
-        Toast.show(L("เริ่มบันทึกขั้นตอน — คลิกเพื่อจับภาพ", "Step recording on — click to capture"),
+        Toast.show(L("เริ่มบันทึกขั้นตอน คลิกเพื่อจับภาพ", "Step recording on. Click to capture"),
                    symbol: "cursorarrow.click.2", tint: Brand.primary)
     }
 
@@ -102,6 +102,13 @@ final class StepRecorder {
                 main.makeKeyAndOrderFront(nil)
                 NSRunningApplication.current.activate(options: [])
             }
+            // Straight into the report: fill in notes and export Word / Excel / PDF.
+            let finished = folder
+            Task {
+                // Give the last capture a moment to land in steps.json.
+                try? await Task.sleep(for: .milliseconds(900))
+                StepExportWindow.show(for: finished)
+            }
         }
         AppModel.shared.reloadRecents()
         self.folder = nil
@@ -119,7 +126,7 @@ final class StepRecorder {
         let alert = NSAlert()
         alert.messageText = L("บันทึกขั้นตอน", "Step Recorder")
         alert.informativeText = L("ตั้งชื่อโฟลเดอร์ แล้วคลิกทดสอบได้เลย ทุกคลิกจะถูกจับภาพ",
-                                  "Name the folder, then just test — every click is captured.")
+                                  "Name the folder, then just test. Every click is captured.")
         alert.accessoryView = field
         alert.addButton(withTitle: L("เริ่ม", "Start"))
         alert.addButton(withTitle: L("ยกเลิก", "Cancel"))
@@ -140,22 +147,32 @@ final class StepRecorder {
         stepCount += 1
         let number = stepCount
         let timing = settings.stepTiming
+        // Remember where the click went, for the exported report (steps.json).
+        let primaryTop = NSScreen.screens.first?.frame.maxY ?? 0
+        let place = StepLog.windowInfo(at: CGPoint(x: cocoaPoint.x, y: primaryTop - cocoaPoint.y))
+        let meta = StepMeta(time: .now, app: place.app, window: place.window)
 
         Task {
             if timing == .onClick || timing == .both {
-                await captureStep(number, at: cocoaPoint, into: folder, suffix: nil, marker: true)
+                await captureStep(number, at: cocoaPoint, into: folder, suffix: nil, marker: true, meta: meta)
             }
             if timing == .afterClick || timing == .both {
                 try? await Task.sleep(for: .milliseconds(600))
                 await captureStep(number, at: cocoaPoint, into: folder,
                                   suffix: timing == .both ? L("หลังกด", "after") : nil,
-                                  marker: timing == .afterClick)
+                                  marker: timing == .afterClick, meta: meta)
             }
             FileBrowser.shared.reload()
         }
     }
 
-    private func captureStep(_ number: Int, at cocoaPoint: CGPoint, into folder: URL, suffix: String?, marker: Bool) async {
+    private struct StepMeta {
+        let time: Date
+        let app: String?
+        let window: String?
+    }
+
+    private func captureStep(_ number: Int, at cocoaPoint: CGPoint, into folder: URL, suffix: String?, marker: Bool, meta: StepMeta) async {
         guard let (image, scale, clickInImage) = await capture(at: cocoaPoint) else { return }
         var result = image
         if marker, settings.stepShowClicks, let clickInImage {
@@ -167,6 +184,8 @@ final class StepRecorder {
         let url = folder.appending(path: "\(base).png")
         guard let data = NSBitmapImageRep(cgImage: result).representation(using: .png, properties: [:]) else { return }
         try? data.write(to: url, options: .atomic)
+        StepLog.record(file: url.lastPathComponent, number: number, time: meta.time,
+                       app: meta.app, window: meta.window, in: folder)
         CaptureSoundPlayer.play(.capture)
     }
 

@@ -80,6 +80,12 @@ final class AppModel {
             case .stepRecorder: await StepRecorder.shared.toggle()
             case .recordArea: await toggleRecording(selectArea: true)
             case .recordFullScreen: await toggleRecording(selectArea: false)
+            case .pauseRecording:
+                if recorder.isRecording {
+                    await recorder.togglePause()
+                } else {
+                    Toast.show(L("ยังไม่ได้อัดวิดีโออยู่", "No video is recording"), symbol: "pause.circle", tint: Brand.primary)
+                }
             }
         }
     }
@@ -267,7 +273,7 @@ final class AppModel {
 
         do {
             RecordingHUD.show(on: screen, area: area,
-                              stopCombo: settings.hotKeys[selectArea ? .recordArea : .recordFullScreen])
+                              stopAction: selectArea ? .recordArea : .recordFullScreen)
             // Let the window server publish the HUD so it can be excluded from the stream.
             try? await Task.sleep(for: .milliseconds(150))
             let content = try await ScreenCaptureService.shareableContent()
